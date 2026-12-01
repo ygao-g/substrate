@@ -27,7 +27,7 @@ func testSystemPrincipals() SystemPrincipals {
 	return SystemPrincipals{
 		ControllerSPIFFEID:       installdefaults.ControllerSPIFFEID(installdefaults.SystemNamespace),
 		EgressGatewaySPIFFEIDs:   []string{installdefaults.EgressSPIFFEID(installdefaults.SystemNamespace)},
-		IngressRouterSPIFFEID:    installdefaults.RouterSPIFFEID(installdefaults.SystemNamespace),
+		IngressRouterSPIFFEIDs:   []string{installdefaults.RouterSPIFFEID(installdefaults.SystemNamespace)},
 		AteletSPIFFEID:           installdefaults.AteletSPIFFEID(installdefaults.SystemNamespace),
 		APIServerSidecarSPIFFEID: installdefaults.APIServerSPIFFEID(installdefaults.SystemNamespace),
 	}
@@ -109,13 +109,14 @@ func TestParseSystemPrincipals(t *testing.T) {
 			system: SystemPrincipals{
 				ControllerSPIFFEID:       controller,
 				EgressGatewaySPIFFEIDs:   []string{router, "spiffe://cluster.local/ns/plugins/sa/token-exchange"},
-				IngressRouterSPIFFEID:    router,
+				IngressRouterSPIFFEIDs:   []string{router, "spiffe://cluster.local/ns/ingress/sa/proxy"},
 				AteletSPIFFEID:           atelet,
 				APIServerSidecarSPIFFEID: apiServer,
 			},
 			want: map[string][]string{
 				"user:spiffe%3A//cluster.local/ns/ate-system/sa/ate-controller": {RoleController},
 				"user:spiffe%3A//cluster.local/ns/ate-system/sa/atenet-router":  {RoleIngressRouter, RoleEgressGateway},
+				"user:spiffe%3A//cluster.local/ns/ingress/sa/proxy":             {RoleIngressRouter},
 				"user:spiffe%3A//cluster.local/ns/plugins/sa/token-exchange":    {RoleEgressGateway},
 				"user:spiffe%3A//cluster.local/ns/ate-system/sa/atelet":         {RoleAtelet},
 				"user:spiffe%3A//cluster.local/ns/ate-system/sa/ate-api-server": {RoleAPIServerSidecar},
@@ -161,7 +162,10 @@ func TestNewRejectsInvalidSystemPrincipals(t *testing.T) {
 		{"empty egress gateway SPIFFE ID in list", func(p *SystemPrincipals) {
 			p.EgressGatewaySPIFFEIDs = []string{defaults.EgressGatewaySPIFFEIDs[0], ""}
 		}, "invalid egress_gateway SPIFFE ID"},
-		{"empty ingress router SPIFFE ID", func(p *SystemPrincipals) { p.IngressRouterSPIFFEID = "" }, "invalid ingress_router SPIFFE ID"},
+		{"no ingress router SPIFFE IDs", func(p *SystemPrincipals) { p.IngressRouterSPIFFEIDs = nil }, "no ingress_router SPIFFE ID"},
+		{"empty ingress router SPIFFE ID in list", func(p *SystemPrincipals) {
+			p.IngressRouterSPIFFEIDs = []string{defaults.IngressRouterSPIFFEIDs[0], ""}
+		}, "invalid ingress_router SPIFFE ID"},
 		{"empty atelet SPIFFE ID", func(p *SystemPrincipals) { p.AteletSPIFFEID = "" }, "invalid atelet SPIFFE ID"},
 		{"empty api server sidecar SPIFFE ID", func(p *SystemPrincipals) { p.APIServerSidecarSPIFFEID = "" }, "invalid api_server_sidecar SPIFFE ID"},
 		{"bare ServiceAccount name", func(p *SystemPrincipals) { p.ControllerSPIFFEID = "ate-controller" }, "invalid controller SPIFFE ID"},

@@ -233,7 +233,7 @@ func EnsureStoreAndModel(ctx context.Context, pool *pgxpool.Pool, fgaServer *ser
 type SystemPrincipals struct {
 	ControllerSPIFFEID       string
 	EgressGatewaySPIFFEIDs   []string
-	IngressRouterSPIFFEID    string
+	IngressRouterSPIFFEIDs   []string
 	AteletSPIFFEID           string
 	APIServerSidecarSPIFFEID string
 
@@ -294,14 +294,10 @@ func parseBootstrapOwners(ids []string) (map[string]struct{}, error) {
 // parseSystemPrincipals validates system's SPIFFE IDs and maps each OpenFGA
 // user string to the system component roles it holds.
 func parseSystemPrincipals(system SystemPrincipals) (map[string][]string, error) {
-	routerIDs := []string{system.IngressRouterSPIFFEID}
-	if system.NoIngressRouter && system.IngressRouterSPIFFEID == "" {
-		routerIDs = nil
-	}
 	if err := checkGatewayHolders(RoleEgressGateway, system.EgressGatewaySPIFFEIDs, system.NoEgressGateway); err != nil {
 		return nil, err
 	}
-	if err := checkGatewayHolders(RoleIngressRouter, routerIDs, system.NoIngressRouter); err != nil {
+	if err := checkGatewayHolders(RoleIngressRouter, system.IngressRouterSPIFFEIDs, system.NoIngressRouter); err != nil {
 		return nil, err
 	}
 	type binding struct {
@@ -313,7 +309,7 @@ func parseSystemPrincipals(system SystemPrincipals) (map[string][]string, error)
 		{role: RoleAtelet, spiffeID: system.AteletSPIFFEID},
 		{role: RoleAPIServerSidecar, spiffeID: system.APIServerSidecarSPIFFEID},
 	}
-	for _, id := range routerIDs {
+	for _, id := range system.IngressRouterSPIFFEIDs {
 		bindings = append(bindings, binding{role: RoleIngressRouter, spiffeID: id})
 	}
 	for _, id := range system.EgressGatewaySPIFFEIDs {

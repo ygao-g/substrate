@@ -145,7 +145,7 @@ For an install without a built-in gateway, `--no-egress-gateway` or
 |---|---|---|
 | `controller` | `ate-controller` | Create, get, list, update, delete and drain workers |
 | `egress_gateway` | `atenet-egress`, and any other SPIFFE IDs passed with `--egress-gateway-spiffe-id`, which ate-setup sets from `ATE_EGRESS_GATEWAY_EXTRA_SPIFFE_IDS` | Get actors and their egress policies; list actors across all atespaces; mint actor JWTs |
-| `ingress_router` | `atenet-router` | Resume actors; list actors across all atespaces |
+| `ingress_router` | `atenet-router`, or the SPIFFE IDs passed with `--ingress-router-spiffe-id` | Resume actors; list actors across all atespaces |
 | `atelet` | `atelet` | Get actors' egress policies, for the worker that enforces them |
 | `api_server_sidecar` | the `ate-api-server` pod identity, which its sidecars share, today the objectstore control plugin | Get actors, to derive the snapshot prefixes a per-actor storage credential may cover |
 
