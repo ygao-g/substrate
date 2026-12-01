@@ -236,6 +236,12 @@ type SystemPrincipals struct {
 	IngressRouterSPIFFEID    string
 	AteletSPIFFEID           string
 	APIServerSidecarSPIFFEID string
+
+	// NoEgressGateway and NoIngressRouter leave that gateway role with no
+	// holder, for an install without the built-in gateway. The SPIFFE IDs of
+	// the role must then be empty.
+	NoEgressGateway bool
+	NoIngressRouter bool
 }
 
 // New provisions the default OpenFGA store and authorization model via
@@ -288,8 +294,15 @@ func parseBootstrapOwners(ids []string) (map[string]struct{}, error) {
 // parseSystemPrincipals validates system's SPIFFE IDs and maps each OpenFGA
 // user string to the system component roles it holds.
 func parseSystemPrincipals(system SystemPrincipals) (map[string][]string, error) {
-	if len(system.EgressGatewaySPIFFEIDs) == 0 {
-		return nil, fmt.Errorf("no %s SPIFFE ID", RoleEgressGateway)
+	routerIDs := []string{system.IngressRouterSPIFFEID}
+	if system.NoIngressRouter && system.IngressRouterSPIFFEID == "" {
+		routerIDs = nil
+	}
+	if err := checkGatewayHolders(RoleEgressGateway, system.EgressGatewaySPIFFEIDs, system.NoEgressGateway); err != nil {
+		return nil, err
+	}
+	if err := checkGatewayHolders(RoleIngressRouter, routerIDs, system.NoIngressRouter); err != nil {
+		return nil, err
 	}
 	type binding struct {
 		role     string
@@ -297,9 +310,11 @@ func parseSystemPrincipals(system SystemPrincipals) (map[string][]string, error)
 	}
 	bindings := []binding{
 		{role: RoleController, spiffeID: system.ControllerSPIFFEID},
-		{role: RoleIngressRouter, spiffeID: system.IngressRouterSPIFFEID},
 		{role: RoleAtelet, spiffeID: system.AteletSPIFFEID},
 		{role: RoleAPIServerSidecar, spiffeID: system.APIServerSidecarSPIFFEID},
+	}
+	for _, id := range routerIDs {
+		bindings = append(bindings, binding{role: RoleIngressRouter, spiffeID: id})
 	}
 	for _, id := range system.EgressGatewaySPIFFEIDs {
 		bindings = append(bindings, binding{role: RoleEgressGateway, spiffeID: id})
@@ -316,6 +331,18 @@ func parseSystemPrincipals(system SystemPrincipals) (map[string][]string, error)
 		out[user] = append(out[user], b.role)
 	}
 	return out, nil
+}
+
+// checkGatewayHolders checks the SPIFFE IDs that hold a gateway role: at least
+// one, or none when noHolder leaves the role with no holder.
+func checkGatewayHolders(role string, ids []string, noHolder bool) error {
+	switch {
+	case noHolder && len(ids) > 0:
+		return fmt.Errorf("%s has no holder, but SPIFFE IDs %q are set", role, ids)
+	case !noHolder && len(ids) == 0:
+		return fmt.Errorf("no %s SPIFFE ID", role)
+	}
+	return nil
 }
 
 // ateFGAInitLockID is a 64-bit identifier ("atefga") for serializing

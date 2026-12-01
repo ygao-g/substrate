@@ -138,6 +138,9 @@ through their pod certificates. `ate-api-server`'s `--controller-spiffe-id`,
 `--api-server-sidecar-spiffe-id` flags bind them, defaulting to the install's;
 `atelet`'s comes from `--atelet-service-account`.
 
+For an install without a built-in gateway, `--no-egress-gateway` or
+`--no-ingress-router` gives that gateway's role to no client.
+
 | Role | Held by | Allows |
 |---|---|---|
 | `controller` | `ate-controller` | Create, get, list, update, delete and drain workers |

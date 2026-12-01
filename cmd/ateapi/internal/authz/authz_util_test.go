@@ -93,26 +93,59 @@ func TestParseBootstrapOwners(t *testing.T) {
 }
 
 func TestParseSystemPrincipals(t *testing.T) {
-	const router = "spiffe://cluster.local/ns/ate-system/sa/atenet-router"
-	got, err := parseSystemPrincipals(SystemPrincipals{
-		ControllerSPIFFEID:       "spiffe://cluster.local/ns/ate-system/sa/ate-controller",
-		EgressGatewaySPIFFEIDs:   []string{router, "spiffe://cluster.local/ns/plugins/sa/token-exchange"},
-		IngressRouterSPIFFEID:    router,
-		AteletSPIFFEID:           "spiffe://cluster.local/ns/ate-system/sa/atelet",
-		APIServerSidecarSPIFFEID: "spiffe://cluster.local/ns/ate-system/sa/ate-api-server",
-	})
-	if err != nil {
-		t.Fatalf("parseSystemPrincipals failed: %v", err)
-	}
-	want := map[string][]string{
-		"user:spiffe%3A//cluster.local/ns/ate-system/sa/ate-controller": {RoleController},
-		"user:spiffe%3A//cluster.local/ns/ate-system/sa/atenet-router":  {RoleIngressRouter, RoleEgressGateway},
-		"user:spiffe%3A//cluster.local/ns/plugins/sa/token-exchange":    {RoleEgressGateway},
-		"user:spiffe%3A//cluster.local/ns/ate-system/sa/atelet":         {RoleAtelet},
-		"user:spiffe%3A//cluster.local/ns/ate-system/sa/ate-api-server": {RoleAPIServerSidecar},
-	}
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("parseSystemPrincipals (-want +got):\n%s", diff)
+	const (
+		controller = "spiffe://cluster.local/ns/ate-system/sa/ate-controller"
+		router     = "spiffe://cluster.local/ns/ate-system/sa/atenet-router"
+		atelet     = "spiffe://cluster.local/ns/ate-system/sa/atelet"
+		apiServer  = "spiffe://cluster.local/ns/ate-system/sa/ate-api-server"
+	)
+	for _, tc := range []struct {
+		name   string
+		system SystemPrincipals
+		want   map[string][]string
+	}{
+		{
+			name: "gateway roles with holders",
+			system: SystemPrincipals{
+				ControllerSPIFFEID:       controller,
+				EgressGatewaySPIFFEIDs:   []string{router, "spiffe://cluster.local/ns/plugins/sa/token-exchange"},
+				IngressRouterSPIFFEID:    router,
+				AteletSPIFFEID:           atelet,
+				APIServerSidecarSPIFFEID: apiServer,
+			},
+			want: map[string][]string{
+				"user:spiffe%3A//cluster.local/ns/ate-system/sa/ate-controller": {RoleController},
+				"user:spiffe%3A//cluster.local/ns/ate-system/sa/atenet-router":  {RoleIngressRouter, RoleEgressGateway},
+				"user:spiffe%3A//cluster.local/ns/plugins/sa/token-exchange":    {RoleEgressGateway},
+				"user:spiffe%3A//cluster.local/ns/ate-system/sa/atelet":         {RoleAtelet},
+				"user:spiffe%3A//cluster.local/ns/ate-system/sa/ate-api-server": {RoleAPIServerSidecar},
+			},
+		},
+		{
+			name: "gateway roles with no holder",
+			system: SystemPrincipals{
+				ControllerSPIFFEID:       controller,
+				AteletSPIFFEID:           atelet,
+				APIServerSidecarSPIFFEID: apiServer,
+				NoEgressGateway:          true,
+				NoIngressRouter:          true,
+			},
+			want: map[string][]string{
+				"user:spiffe%3A//cluster.local/ns/ate-system/sa/ate-controller": {RoleController},
+				"user:spiffe%3A//cluster.local/ns/ate-system/sa/atelet":         {RoleAtelet},
+				"user:spiffe%3A//cluster.local/ns/ate-system/sa/ate-api-server": {RoleAPIServerSidecar},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := parseSystemPrincipals(tc.system)
+			if err != nil {
+				t.Fatalf("parseSystemPrincipals failed: %v", err)
+			}
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("parseSystemPrincipals (-want +got):\n%s", diff)
+			}
+		})
 	}
 }
 
@@ -135,6 +168,8 @@ func TestNewRejectsInvalidSystemPrincipals(t *testing.T) {
 		{"non-spiffe URI", func(p *SystemPrincipals) {
 			p.EgressGatewaySPIFFEIDs = []string{"https://cluster.local/ns/ate-system/sa/atenet-egress"}
 		}, "invalid egress_gateway SPIFFE ID"},
+		{"egress gateway SPIFFE IDs with no egress gateway", func(p *SystemPrincipals) { p.NoEgressGateway = true }, "egress_gateway has no holder"},
+		{"ingress router SPIFFE ID with no ingress router", func(p *SystemPrincipals) { p.NoIngressRouter = true }, "ingress_router has no holder"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := defaults

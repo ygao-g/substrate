@@ -85,6 +85,9 @@ var (
 	ingressRouterSPIFFEID    = pflag.String("ingress-router-spiffe-id", installdefaults.RouterSPIFFEID(installdefaults.NamespaceFromPodEnv()), "mTLS SPIFFE ID of atenet-router. Holds the ingress_router authz role, which resumes and lists actors.")
 	apiServerSidecarSPIFFEID = pflag.String("api-server-sidecar-spiffe-id", installdefaults.APIServerSPIFFEID(installdefaults.NamespaceFromPodEnv()), "mTLS SPIFFE ID of the ate-api-server pod, which its sidecars share. Holds the api_server_sidecar role, which reads actors so the objectstore control plugin can scope their storage credentials.")
 
+	noEgressGateway = pflag.Bool("no-egress-gateway", false, "Give the egress_gateway authz role to no client, for an install without atenet-egress. Cannot be set with --egress-gateway-spiffe-id.")
+	noIngressRouter = pflag.Bool("no-ingress-router", false, "Give the ingress_router authz role to no client, for an install without atenet-router. Cannot be set with --ingress-router-spiffe-id.")
+
 	actorIDJWTPoolFile          = pflag.String("actor-id-jwt-pool", "", "The file that contains the serialized JWT authority pool for signing actor JWTs")
 	actorJWTIssuer              = pflag.String("actor-jwt-issuer", "", "Issuer URL placed in the iss claim of actor JWTs. Relying parties fetch <issuer>/.well-known/openid-configuration to verify them. Must be https with no query or fragment. Required.")
 	defaultEgressGatewayAddress = pflag.String("default-egress-gateway-address", "", "Default address (host:port) of the egress PEP that each actor's atunnel dials. Sent on every atelet Run and Restore, so it takes effect at the actor's next activation. Empty leaves actors with no TCP egress.")
@@ -237,6 +240,17 @@ func main() {
 	}
 	ateletSPIFFEID := installdefaults.SPIFFEID(ateletNamespace, *ateletServiceAccount)
 	slog.InfoContext(ctx, "Resolved atelet namespace", slog.String("atelet-namespace", ateletNamespace), slog.String("atelet-spiffe-id", ateletSPIFFEID))
+	// --no-egress-gateway and --no-ingress-router drop the default SPIFFE ID,
+	// which names the built-in gateway. authz.New rejects an ID passed with
+	// them.
+	egressGatewayIDs := *egressGatewaySPIFFEIDs
+	if *noEgressGateway && !pflag.CommandLine.Changed("egress-gateway-spiffe-id") {
+		egressGatewayIDs = nil
+	}
+	ingressRouterID := *ingressRouterSPIFFEID
+	if *noIngressRouter && !pflag.CommandLine.Changed("ingress-router-spiffe-id") {
+		ingressRouterID = ""
+	}
 
 	fgaServer, err := authz.NewOpenFGAServer(pool)
 	if err != nil {
@@ -245,10 +259,12 @@ func main() {
 	defer fgaServer.Close()
 	authorizer, policyManager, err := authz.New(shutdownCtx, pool, fgaServer, *authzBootstrapOwners, authz.SystemPrincipals{
 		ControllerSPIFFEID:       *controllerSPIFFEID,
-		EgressGatewaySPIFFEIDs:   *egressGatewaySPIFFEIDs,
-		IngressRouterSPIFFEID:    *ingressRouterSPIFFEID,
+		EgressGatewaySPIFFEIDs:   egressGatewayIDs,
+		IngressRouterSPIFFEID:    ingressRouterID,
 		AteletSPIFFEID:           ateletSPIFFEID,
 		APIServerSidecarSPIFFEID: *apiServerSidecarSPIFFEID,
+		NoEgressGateway:          *noEgressGateway,
+		NoIngressRouter:          *noIngressRouter,
 	})
 	if err != nil {
 		serverboot.Fatal(ctx, "Failed to initialize OpenFGA authz", err)
