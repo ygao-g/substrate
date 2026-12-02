@@ -31,7 +31,28 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/spf13/pflag"
 )
+
+// An empty value on a gateway flag gives no IDs. The test sets the flags of
+// the process, so it must not run in parallel.
+func TestGatewaySPIFFEIDFlagsReadEmptyValue(t *testing.T) {
+	for name, ids := range map[string]*[]string{
+		"egress-gateway-spiffe-id": egressGatewaySPIFFEIDs,
+		"ingress-router-spiffe-id": ingressRouterSPIFFEIDs,
+	} {
+		old := *ids
+		t.Cleanup(func() { *ids = old })
+		*ids = nil
+		if err := pflag.CommandLine.Lookup(name).Value.Set(""); err != nil {
+			t.Fatalf("--%s=: %v", name, err)
+		}
+		if len(*ids) != 0 {
+			t.Errorf("--%s= gives %q, want no IDs", name, *ids)
+		}
+	}
+}
 
 func TestConnectStoreRequiresPostgresReadWriteConnectionString(t *testing.T) {
 	oldDSN := *postgresReadWriteConnectionString

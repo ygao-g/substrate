@@ -233,7 +233,7 @@ func EnsureStoreAndModel(ctx context.Context, pool *pgxpool.Pool, fgaServer *ser
 type SystemPrincipals struct {
 	ControllerSPIFFEID       string
 	EgressGatewaySPIFFEIDs   []string
-	IngressRouterSPIFFEID    string
+	IngressRouterSPIFFEIDs   []string
 	AteletSPIFFEID           string
 	APIServerSidecarSPIFFEID string
 }
@@ -291,15 +291,20 @@ func parseSystemPrincipals(system SystemPrincipals) (map[string][]string, error)
 	if len(system.EgressGatewaySPIFFEIDs) == 0 {
 		return nil, fmt.Errorf("no %s SPIFFE ID", RoleEgressGateway)
 	}
+	if len(system.IngressRouterSPIFFEIDs) == 0 {
+		return nil, fmt.Errorf("no %s SPIFFE ID", RoleIngressRouter)
+	}
 	type binding struct {
 		role     string
 		spiffeID string
 	}
 	bindings := []binding{
 		{role: RoleController, spiffeID: system.ControllerSPIFFEID},
-		{role: RoleIngressRouter, spiffeID: system.IngressRouterSPIFFEID},
 		{role: RoleAtelet, spiffeID: system.AteletSPIFFEID},
 		{role: RoleAPIServerSidecar, spiffeID: system.APIServerSidecarSPIFFEID},
+	}
+	for _, id := range system.IngressRouterSPIFFEIDs {
+		bindings = append(bindings, binding{role: RoleIngressRouter, spiffeID: id})
 	}
 	for _, id := range system.EgressGatewaySPIFFEIDs {
 		bindings = append(bindings, binding{role: RoleEgressGateway, spiffeID: id})
