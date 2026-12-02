@@ -571,7 +571,7 @@ func (e *Env) applyAtenetEgress(ctx context.Context, providers []config.Credenti
 		return err
 	}
 
-	if err := e.Kube.ApplyBytes(ctx, manifests); err != nil {
+	if err := e.applyWithoutSkippedGateways(ctx, manifests); err != nil {
 		return err
 	}
 

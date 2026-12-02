@@ -71,7 +71,7 @@ func (e *Env) DeployAteSystem(ctx context.Context, opts DeployOptions) error {
 	}
 	// Fail fast on an unusable credential provider selection before touching
 	// the cluster.
-	providers, err := e.Cfg.CredentialProviders()
+	providers, err := e.credentialProviders()
 	if err != nil {
 		return err
 	}
@@ -170,22 +170,24 @@ func (e *Env) DeployAteSystem(ctx context.Context, opts DeployOptions) error {
 		return err
 	}
 
-	// Deploy egress gateway explicitly so kind and experimental modes are applied.
-	if err := e.EnsureEgressMITMCAPoolSecret(ctx); err != nil {
-		return err
-	}
-	// After the podcertificate controller: the provider serves with a
-	// projected pod certificate.
-	if config.HasKubernetesProvider(providers) {
-		err = e.deployK8sCredentialProvider(ctx)
-	} else {
-		err = e.removeK8sCredentialProvider(ctx)
-	}
-	if err != nil {
-		return err
-	}
-	if err := e.applyAtenetEgress(ctx, providers); err != nil {
-		return err
+	if !e.Cfg.NoAtenetEgress {
+		// Deploy egress gateway explicitly so kind and experimental modes are applied.
+		if err := e.EnsureEgressMITMCAPoolSecret(ctx); err != nil {
+			return err
+		}
+		// After the podcertificate controller: the provider serves with a
+		// projected pod certificate.
+		if config.HasKubernetesProvider(providers) {
+			err = e.deployK8sCredentialProvider(ctx)
+		} else {
+			err = e.removeK8sCredentialProvider(ctx)
+		}
+		if err != nil {
+			return err
+		}
+		if err := e.applyAtenetEgress(ctx, providers); err != nil {
+			return err
+		}
 	}
 	if microvmPrep != nil {
 		if err := e.applyMicroVMSandboxConfig(ctx, microvmPrep); err != nil {
@@ -200,12 +202,10 @@ func (e *Env) DeployAteSystem(ctx context.Context, opts DeployOptions) error {
 		rollout{kube.KindDeployment, "ate-api-server"},
 		rollout{kube.KindDeployment, "ate-idp-server"},
 		rollout{kube.KindDeployment, "ate-controller"},
-		rollout{kube.KindDeployment, "atenet-router"},
-		rollout{kube.KindDeployment, "atenet-egress"},
 		rollout{kube.KindDaemonSet, "atelet"},
 	)
-	if config.HasKubernetesProvider(providers) {
-		waits = append(waits, rollout{kube.KindDeployment, k8sCredentialProviderDeployment})
+	for _, name := range e.gatewayDeployments(providers) {
+		waits = append(waits, rollout{kube.KindDeployment, name})
 	}
 	for _, w := range waits {
 		if err := e.Kube.RolloutStatus(ctx, w.kind, e.Namespace(), w.name, e.Cfg.RolloutTimeout); err != nil {
@@ -216,6 +216,60 @@ func (e *Env) DeployAteSystem(ctx context.Context, opts DeployOptions) error {
 		return err
 	}
 	return e.applyOtelEndpointOverride(ctx)
+}
+
+// credentialProviders is the provider selection for atenet-egress, the only
+// caller of a provider. An install without atenet-egress needs none.
+func (e *Env) credentialProviders() ([]config.CredentialProvider, error) {
+	if e.Cfg.NoAtenetEgress {
+		return nil, nil
+	}
+	return e.Cfg.CredentialProviders()
+}
+
+// gatewayDeployments names the Deployments of the built-in gateways this
+// install has, and the bundled credential provider when providers selects it.
+func (e *Env) gatewayDeployments(providers []config.CredentialProvider) []string {
+	var names []string
+	if !e.Cfg.NoAtenetRouter {
+		names = append(names, "atenet-router")
+	}
+	if !e.Cfg.NoAtenetEgress {
+		names = append(names, "atenet-egress")
+	}
+	if config.HasKubernetesProvider(providers) {
+		names = append(names, k8sCredentialProviderDeployment)
+	}
+	return names
+}
+
+// applyWithoutSkippedGateways applies manifest without the objects of a
+// skipped gateway. With agentgateway, the manifest of each gateway carries the
+// ConfigMaps of both.
+func (e *Env) applyWithoutSkippedGateways(ctx context.Context, manifest []byte) error {
+	objs, err := kube.DecodeManifestBytes(manifest)
+	if err != nil {
+		return err
+	}
+	return e.Kube.Apply(ctx, e.withoutSkippedGateways(objs))
+}
+
+// withoutSkippedGateways drops the objects of each built-in gateway that the
+// install leaves out. Every object of a gateway carries the gateway's name,
+// alone or as a prefix, such as atenet-router-envoy-config.
+func (e *Env) withoutSkippedGateways(objs []*unstructured.Unstructured) []*unstructured.Unstructured {
+	var skipped []string
+	if e.Cfg.NoAtenetRouter {
+		skipped = append(skipped, "atenet-router")
+	}
+	if e.Cfg.NoAtenetEgress {
+		skipped = append(skipped, "atenet-egress")
+	}
+	return slices.DeleteFunc(objs, func(obj *unstructured.Unstructured) bool {
+		return slices.ContainsFunc(skipped, func(gateway string) bool {
+			return obj.GetName() == gateway || strings.HasPrefix(obj.GetName(), gateway+"-")
+		})
+	})
 }
 
 // DeployPodCertificateController creates any missing signer CA pools, applies
@@ -552,7 +606,7 @@ func (e *Env) ateletManifestPath() string {
 func (e *Env) DeployAtenet(ctx context.Context) error {
 	log.Step("deploy_atenet")
 
-	providers, err := e.Cfg.CredentialProviders()
+	providers, err := e.credentialProviders()
 	if err != nil {
 		return err
 	}
@@ -569,33 +623,33 @@ func (e *Env) DeployAtenet(ctx context.Context) error {
 		return err
 	}
 
-	routerManifest, err := e.renderAtenetRouterManifest(ctx)
-	if err != nil {
-		return err
+	if !e.Cfg.NoAtenetRouter {
+		routerManifest, err := e.renderAtenetRouterManifest(ctx)
+		if err != nil {
+			return err
+		}
+		if err := e.applyWithoutSkippedGateways(ctx, routerManifest); err != nil {
+			return err
+		}
 	}
-	if err := e.Kube.ApplyBytes(ctx, routerManifest); err != nil {
-		return err
-	}
-	if err := e.EnsureEgressMITMCAPoolSecret(ctx); err != nil {
-		return err
-	}
-	if config.HasKubernetesProvider(providers) {
-		err = e.deployK8sCredentialProvider(ctx)
-	} else {
-		err = e.removeK8sCredentialProvider(ctx)
-	}
-	if err != nil {
-		return err
-	}
-	if err := e.applyAtenetEgress(ctx, providers); err != nil {
-		return err
+	if !e.Cfg.NoAtenetEgress {
+		if err := e.EnsureEgressMITMCAPoolSecret(ctx); err != nil {
+			return err
+		}
+		if config.HasKubernetesProvider(providers) {
+			err = e.deployK8sCredentialProvider(ctx)
+		} else {
+			err = e.removeK8sCredentialProvider(ctx)
+		}
+		if err != nil {
+			return err
+		}
+		if err := e.applyAtenetEgress(ctx, providers); err != nil {
+			return err
+		}
 	}
 
-	deployments := []string{"atenet-router", "atenet-egress"}
-	if config.HasKubernetesProvider(providers) {
-		deployments = append(deployments, k8sCredentialProviderDeployment)
-	}
-	for _, name := range deployments {
+	for _, name := range e.gatewayDeployments(providers) {
 		if err := e.Kube.RolloutStatus(ctx, kube.KindDeployment, e.Namespace(), name, e.Cfg.RolloutTimeout); err != nil {
 			return err
 		}
