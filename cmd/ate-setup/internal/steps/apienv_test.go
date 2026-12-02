@@ -728,9 +728,10 @@ spec:
 		b      = "spiffe://cluster.local/ns/plugins/sa/other"
 	)
 	for _, tc := range []struct {
-		name   string
-		extras []string
-		want   []string
+		name     string
+		extras   []string
+		noEgress bool
+		want     []string
 	}{
 		{
 			name:   "gateway first, then extras without duplicates",
@@ -746,14 +747,86 @@ spec:
 			name: "no extras drops the flag",
 			want: []string{"--config-file=/run/apiconfig.ate.dev/apiconfig.textproto"},
 		},
+		{
+			name:     "no atenet-egress and no extras passes an empty value",
+			noEgress: true,
+			want: []string{
+				"--config-file=/run/apiconfig.ate.dev/apiconfig.textproto",
+				"--egress-gateway-spiffe-id=",
+			},
+		},
+		{
+			name:     "no atenet-egress passes an empty value, then the extras",
+			extras:   []string{a, b, a},
+			noEgress: true,
+			want: []string{
+				"--config-file=/run/apiconfig.ate.dev/apiconfig.textproto",
+				"--egress-gateway-spiffe-id=",
+				"--egress-gateway-spiffe-id=" + a,
+				"--egress-gateway-spiffe-id=" + b,
+			},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			objs, err := kube.DecodeManifestBytes([]byte(manifest))
 			if err != nil {
 				t.Fatalf("DecodeManifestBytes() error = %v", err)
 			}
-			if err := setAPIServerEgressGatewayArgs(objs, "ate-system", tc.extras); err != nil {
+			if err := setAPIServerEgressGatewayArgs(objs, "ate-system", tc.extras, tc.noEgress); err != nil {
 				t.Fatalf("setAPIServerEgressGatewayArgs() error = %v", err)
+			}
+			containers, _, _ := unstructured.NestedSlice(objs[0].Object, "spec", "template", "spec", "containers")
+			args, _, _ := unstructured.NestedStringSlice(containers[0].(map[string]any), "args")
+			if diff := cmp.Diff(tc.want, args); diff != "" {
+				t.Errorf("ate-api-server args (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// ate-api-server's defaults give each gateway role to the built-in gateway,
+// so an install without atenet-router has to clear the role.
+func TestSetAPIServerArgsWithoutGateway(t *testing.T) {
+	const manifest = `apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ate-api-server
+  namespace: ate-system
+spec:
+  template:
+    spec:
+      containers:
+      - name: ate-api-server
+        args:
+        - --ingress-router-spiffe-id=stale
+        - --default-egress-gateway-address=atenet-egress.ate-system.svc:443
+`
+	for _, tc := range []struct {
+		name string
+		set  func([]*unstructured.Unstructured) error
+		want []string
+	}{
+		{
+			name: "atenet-router installed drops the router flag",
+			set:  func(objs []*unstructured.Unstructured) error { return setAPIServerIngressRouterArgs(objs, false) },
+			want: []string{"--default-egress-gateway-address=atenet-egress.ate-system.svc:443"},
+		},
+		{
+			name: "no atenet-router passes an empty value",
+			set:  func(objs []*unstructured.Unstructured) error { return setAPIServerIngressRouterArgs(objs, true) },
+			want: []string{
+				"--default-egress-gateway-address=atenet-egress.ate-system.svc:443",
+				"--ingress-router-spiffe-id=",
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			objs, err := kube.DecodeManifestBytes([]byte(manifest))
+			if err != nil {
+				t.Fatalf("DecodeManifestBytes() error = %v", err)
+			}
+			if err := tc.set(objs); err != nil {
+				t.Fatalf("set() error = %v", err)
 			}
 			containers, _, _ := unstructured.NestedSlice(objs[0].Object, "spec", "template", "spec", "containers")
 			args, _, _ := unstructured.NestedStringSlice(containers[0].(map[string]any), "args")
