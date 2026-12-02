@@ -176,6 +176,14 @@ func (e *Env) DeleteTrustBundles(ctx context.Context) error {
 	return nil
 }
 
+// atenetManifests are the files that define the workload objects of the two
+// atenet gateways, for both dataplanes.
+var atenetManifests = [][]string{
+	{"atenet-router.yaml"},
+	{"components", "agentgateway", "configmap.yaml"},
+	{"atenet-egress.yaml"},
+}
+
 // DeleteAtenet removes the atenet dataplane and the bundled credential
 // provider, deleting the provider first so that a later failure cannot leave
 // its ClusterRole and binding behind. The provider's policy ConfigMap stays:
@@ -187,11 +195,7 @@ func (e *Env) DeleteAtenet(ctx context.Context) error {
 		return err
 	}
 
-	for _, path := range [][]string{
-		{"atenet-router.yaml"},
-		{"components", "agentgateway", "configmap.yaml"},
-		{"atenet-egress.yaml"},
-	} {
+	for _, path := range atenetManifests {
 		if err := e.Kube.DeletePath(ctx, e.Cfg.Manifest(path...)); err != nil {
 			return err
 		}

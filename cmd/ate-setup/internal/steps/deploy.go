@@ -170,6 +170,9 @@ func (e *Env) DeployAteSystem(ctx context.Context, opts DeployOptions) error {
 		return err
 	}
 
+	if err := e.removeSkippedGateways(ctx); err != nil {
+		return err
+	}
 	if !e.Cfg.NoAtenetEgress {
 		// Deploy egress gateway explicitly so kind and experimental modes are applied.
 		if err := e.EnsureEgressMITMCAPoolSecret(ctx); err != nil {
@@ -242,6 +245,62 @@ func (e *Env) gatewayDeployments(providers []config.CredentialProvider) []string
 		}
 	}
 	return names
+}
+
+// removeSkippedGateways deletes what an earlier deploy applied for each
+// skipped gateway: its workload objects and, without atenet-egress, the
+// bundled credential provider. The provider goes first, so that a later
+// failure cannot leave its cluster-wide Secret read behind. A gateway or a
+// provider of the same names that ate-setup never applied stays.
+//
+// The NetworkPolicy and the PodMonitoring of a gateway stay too. deploy atenet
+// applies neither, so a gateway that it installs again needs the NetworkPolicy
+// in place. The provider's policy ConfigMap and the MITM CA pool Secret also
+// stay.
+func (e *Env) removeSkippedGateways(ctx context.Context) error {
+	skipped := e.skippedGateways()
+	if len(skipped) == 0 {
+		return nil
+	}
+	log.Step("remove_skipped_gateways")
+	if e.Cfg.NoAtenetEgress {
+		provider, err := kube.LoadPath(e.k8sCredentialProviderPath(k8sCredentialProviderManifest))
+		if err != nil {
+			return err
+		}
+		if err := e.Kube.DeleteApplied(ctx, provider); err != nil {
+			return err
+		}
+	}
+	for _, gateway := range skipped {
+		objs, err := e.gatewayObjects(gateway)
+		if err != nil {
+			return err
+		}
+		if err := e.Kube.DeleteApplied(ctx, objs); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// gatewayObjects returns the workload objects of gateway. It reads
+// atenetManifests and not a render, so it holds the ConfigMaps of both
+// dataplanes, whichever one the install selects now.
+func (e *Env) gatewayObjects(gateway string) ([]*unstructured.Unstructured, error) {
+	var objs []*unstructured.Unstructured
+	for _, file := range atenetManifests {
+		defined, err := kube.LoadPath(e.Cfg.Manifest(file...))
+		if err != nil {
+			return nil, err
+		}
+		for _, obj := range defined {
+			if ofGateway(obj.GetName(), gateway) {
+				objs = append(objs, obj)
+			}
+		}
+	}
+	return objs, nil
 }
 
 // DeployPodCertificateController creates any missing signer CA pools, applies
@@ -595,6 +654,9 @@ func (e *Env) DeployAtenet(ctx context.Context) error {
 		return err
 	}
 
+	if err := e.removeSkippedGateways(ctx); err != nil {
+		return err
+	}
 	if !e.Cfg.NoAtenetRouter {
 		routerManifest, err := e.renderAtenetRouterManifest(ctx)
 		if err != nil {
