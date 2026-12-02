@@ -342,6 +342,7 @@ func (e *Env) annotateAPIServerEnvHash(ctx context.Context) error {
 // Deployment, with the digest of its current environment on the pod template.
 // A new image and a new environment are then one rollout, and a fresh install
 // starts out stamped.
+// It applies the manifest with the gateway settings of withGatewaySettings.
 func (e *Env) applyWithAPIServerEnvHash(ctx context.Context, manifest []byte) error {
 	objs, err := kube.DecodeManifestBytes(manifest)
 	if err != nil {
@@ -357,13 +358,23 @@ func (e *Env) applyWithAPIServerEnvHash(ctx context.Context, manifest []byte) er
 	if err := setAPIServerAuthzArgs(objs, e.Cfg.APIAuthzBootstrapOwners); err != nil {
 		return err
 	}
-	if err := setAPIServerEgressGatewayArgs(objs, e.Namespace(), e.Cfg.EgressGatewayExtraSPIFFEIDs); err != nil {
+	if objs, err = e.withGatewaySettings(objs); err != nil {
 		return err
 	}
 	if msg := sharedBootstrapOwnerWarning(e.Cfg.APIAuthzBootstrapOwners, e.Namespace()); msg != "" {
 		log.Warnf("%s", msg)
 	}
 	return e.Kube.Apply(ctx, objs)
+}
+
+// withGatewaySettings drops the objects of each skipped gateway from objs, and
+// sets the flags of ate-api-server that name a gateway.
+func (e *Env) withGatewaySettings(objs []*unstructured.Unstructured) ([]*unstructured.Unstructured, error) {
+	objs = e.withoutSkippedGateways(objs)
+	if err := setAPIServerEgressGatewayArgs(objs, e.Namespace(), e.Cfg.EgressGatewayExtraSPIFFEIDs); err != nil {
+		return nil, err
+	}
+	return objs, nil
 }
 
 // apiServerAuthzFlag is the ate-api-server flag setAPIServerAuthzArgs owns.
