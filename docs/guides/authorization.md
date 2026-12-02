@@ -146,6 +146,12 @@ through their pod certificates. `ate-api-server`'s `--controller-spiffe-id`,
 | `atelet` | `atelet` | Get actors' egress policies, for the worker that enforces them |
 | `api_server_sidecar` | the `ate-api-server` pod identity, which its sidecars share, today the objectstore control plugin | Get actors, to derive the snapshot prefixes a per-actor storage credential may cover |
 
+With `--no-atenet-router`, ate-setup passes `--ingress-router-spiffe-id=`, and
+no client holds `ingress_router`. With `--no-atenet-egress` it passes the extra
+SPIFFE IDs without `atenet-egress`, or `--egress-gateway-spiffe-id=` when there
+is none. Both flags apply to the deploy that gets them, so pass them on every
+`deploy ate-system` and `deploy apiserver`.
+
 Only `egress_gateway` can mint actor credentials: not even a global owner can,
 since a credential lets its holder act as the actor.
 

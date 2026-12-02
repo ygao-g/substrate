@@ -728,9 +728,10 @@ spec:
 		b      = "spiffe://cluster.local/ns/plugins/sa/other"
 	)
 	for _, tc := range []struct {
-		name   string
-		extras []string
-		want   []string
+		name     string
+		extras   []string
+		noEgress bool
+		want     []string
 	}{
 		{
 			name:   "gateway first, then extras without duplicates",
@@ -746,13 +747,31 @@ spec:
 			name: "no extras drops the flag",
 			want: []string{"--config-file=/run/apiconfig.ate.dev/apiconfig.textproto"},
 		},
+		{
+			name:     "no atenet-egress and no extras passes an empty value",
+			noEgress: true,
+			want: []string{
+				"--config-file=/run/apiconfig.ate.dev/apiconfig.textproto",
+				"--egress-gateway-spiffe-id=",
+			},
+		},
+		{
+			name:     "no atenet-egress passes only the extras",
+			extras:   []string{a, b, a},
+			noEgress: true,
+			want: []string{
+				"--config-file=/run/apiconfig.ate.dev/apiconfig.textproto",
+				"--egress-gateway-spiffe-id=" + a,
+				"--egress-gateway-spiffe-id=" + b,
+			},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			objs, err := kube.DecodeManifestBytes([]byte(manifest))
 			if err != nil {
 				t.Fatalf("DecodeManifestBytes() error = %v", err)
 			}
-			if err := setAPIServerEgressGatewayArgs(objs, "ate-system", tc.extras); err != nil {
+			if err := setAPIServerEgressGatewayArgs(objs, "ate-system", tc.extras, tc.noEgress); err != nil {
 				t.Fatalf("setAPIServerEgressGatewayArgs() error = %v", err)
 			}
 			containers, _, _ := unstructured.NestedSlice(objs[0].Object, "spec", "template", "spec", "containers")
@@ -764,8 +783,9 @@ spec:
 	}
 }
 
-// The manifest names the atenet-egress Service, so an install without
-// atenet-egress has to drop the address.
+// ate-api-server's defaults give each gateway role to the built-in gateway
+// and the manifest names the atenet-egress Service, so an install without a
+// gateway has to clear what names it.
 func TestSetAPIServerArgsWithoutGateway(t *testing.T) {
 	const manifest = `apiVersion: apps/v1
 kind: Deployment
@@ -786,6 +806,19 @@ spec:
 		set  func([]*unstructured.Unstructured) error
 		want []string
 	}{
+		{
+			name: "atenet-router installed drops the router flag",
+			set:  func(objs []*unstructured.Unstructured) error { return setAPIServerIngressRouterArgs(objs, false) },
+			want: []string{"--default-egress-gateway-address=atenet-egress.ate-system.svc:443"},
+		},
+		{
+			name: "no atenet-router passes an empty value",
+			set:  func(objs []*unstructured.Unstructured) error { return setAPIServerIngressRouterArgs(objs, true) },
+			want: []string{
+				"--default-egress-gateway-address=atenet-egress.ate-system.svc:443",
+				"--ingress-router-spiffe-id=",
+			},
+		},
 		{
 			name: "atenet-egress installed keeps the address",
 			set:  func(objs []*unstructured.Unstructured) error { return setAPIServerEgressAddressArg(objs, false) },
@@ -818,9 +851,12 @@ spec:
 }
 
 // Each skip setting acts on its own gateway: the system bundle loses that
-// gateway, and without atenet-egress ate-api-server gets no egress address.
+// gateway, and ate-api-server holds no role and no address for it.
 func TestWithGatewaySettings(t *testing.T) {
-	const address = "--default-egress-gateway-address=atenet-egress.ate-system.svc:443"
+	const (
+		address = "--default-egress-gateway-address=atenet-egress.ate-system.svc:443"
+		extra   = "spiffe://cluster.local/ns/byo/sa/egress"
+	)
 	bundle := &Env{Cfg: &config.Config{Root: repoRoot(t), Router: config.RouterEnvoy, Kind: true}}
 	manifest, err := bundle.render(bundle.Cfg.Path(SystemOverlay(bundle.Cfg)))
 	if err != nil {
@@ -829,20 +865,30 @@ func TestWithGatewaySettings(t *testing.T) {
 	for _, tc := range []struct {
 		name                   string
 		noRouter, noEgress     bool
+		extras                 []string
 		wantArgs               []string
 		wantRouter, wantEgress bool
 	}{
 		{name: "both gateways", wantArgs: []string{address}, wantRouter: true, wantEgress: true},
-		{name: "no router", noRouter: true, wantArgs: []string{address}, wantEgress: true},
-		{name: "no egress", noEgress: true, wantRouter: true},
-		{name: "neither gateway", noRouter: true, noEgress: true},
+		{name: "no router", noRouter: true, wantArgs: []string{address, "--ingress-router-spiffe-id="}, wantEgress: true},
+		{name: "no egress", noEgress: true, wantArgs: []string{"--egress-gateway-spiffe-id="}, wantRouter: true},
+		{
+			name: "no egress, one extra ID", noEgress: true, extras: []string{extra},
+			wantArgs: []string{"--egress-gateway-spiffe-id=" + extra}, wantRouter: true,
+		},
+		{
+			name: "neither gateway", noRouter: true, noEgress: true,
+			wantArgs: []string{"--egress-gateway-spiffe-id=", "--ingress-router-spiffe-id="},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			objs, err := kube.DecodeManifestBytes(manifest)
 			if err != nil {
 				t.Fatalf("DecodeManifestBytes() error = %v", err)
 			}
-			e := &Env{Cfg: &config.Config{NoAtenetRouter: tc.noRouter, NoAtenetEgress: tc.noEgress}}
+			e := &Env{Cfg: &config.Config{
+				NoAtenetRouter: tc.noRouter, NoAtenetEgress: tc.noEgress, EgressGatewayExtraSPIFFEIDs: tc.extras,
+			}}
 			if objs, err = e.withGatewaySettings(objs); err != nil {
 				t.Fatalf("withGatewaySettings() error = %v", err)
 			}
