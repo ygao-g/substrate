@@ -37,8 +37,9 @@ var notFromASetting = map[string]bool{
 	// the cloud path, so its zero value here says nothing.
 	"Kind": true,
 
-	// buildConfig rejects the two skip settings, so the fixture sets them
-	// false and these zero values say nothing.
+	// A skip setting conflicts with the settings that only its gateway
+	// reads, so the fixture sets both false and these zero values say
+	// nothing. TestLoadSkipGateways covers the two fields.
 	"NoAtenetRouter": true,
 	"NoAtenetEgress": true,
 }
@@ -56,7 +57,7 @@ func TestEveryConfigFieldIsFedBySomeSetting(t *testing.T) {
 		case KindBool:
 			// A Kind install clears the GCP coordinates by design, so the
 			// cloud path is the one that exercises every field.
-			// buildConfig rejects the two skip settings.
+			// A skip setting conflicts with the settings its gateway reads.
 			off := s.Key == "kindCluster.enabled" || s.Key == "atenet.router.skip" || s.Key == "atenet.egress.skip"
 			env[s.Env] = strconv.FormatBool(!off)
 		case KindInt:
