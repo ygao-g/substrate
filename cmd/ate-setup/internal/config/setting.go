@@ -173,14 +173,16 @@ var Registry = []Setting{
 		Key: "atenet.router.skip", Env: "ATE_INSTALL_NO_ATENET_ROUTER", Flag: "no-atenet-router",
 		Kind: KindBool, Default: "false",
 		Usage: "Leave atenet-router out. deploy ate-system and deploy atenet do not install it. " +
-			"The flag applies to the deploy that gets it. An installed atenet-router stays",
+			"The flag applies to the deploy that gets it. " +
+			"deploy ate-system and deploy atenet delete an atenet-router that ate-setup installed",
 	},
 	{
 		Key: "atenet.egress.skip", Env: "ATE_INSTALL_NO_ATENET_EGRESS", Flag: "no-atenet-egress",
 		Kind: KindBool, Default: "false",
 		Usage: "Leave atenet-egress and the bundled credential provider out. deploy ate-system and deploy atenet " +
 			"do not install them. deploy ate-system and deploy apiserver give ate-api-server no egress address, " +
-			"so actors have no TCP egress. The flag applies to the deploy that gets it. An installed atenet-egress stays",
+			"so actors have no TCP egress. The flag applies to the deploy that gets it. " +
+			"deploy ate-system and deploy atenet delete an atenet-egress and a bundled provider that ate-setup installed",
 	},
 
 	{
