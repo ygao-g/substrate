@@ -407,12 +407,6 @@ func validateResolved(cfg *Config, r *Resolved) error {
 	if err := validateSkippedGateways(cfg, r); err != nil {
 		return err
 	}
-	for _, key := range []string{"atenet.router.skip", "atenet.egress.skip"} {
-		if r.Bool(key) {
-			skip, _ := r.Value(key)
-			return &InvalidError{Value: skip, Want: "false, because ate-setup cannot skip a gateway yet"}
-		}
-	}
 
 	if ipType, _ := r.Value("ateapi.postgres.cloudsql.ipType"); ipType.Raw != "" {
 		switch ipType.Raw {

@@ -280,6 +280,40 @@ func TestLoadE2ETuning(t *testing.T) {
 	}
 }
 
+// Each skip setting reaches the field of its own gateway, and no other.
+func TestLoadSkipGateways(t *testing.T) {
+	const routerEnv, egressEnv = "ATE_INSTALL_NO_ATENET_ROUTER", "ATE_INSTALL_NO_ATENET_EGRESS"
+	for _, tc := range []struct {
+		name                   string
+		env                    string
+		provider               string
+		wantRouter, wantEgress bool
+	}{
+		{name: "neither by default"},
+		{name: "router", env: routerEnv, wantRouter: true},
+		{name: "egress", env: egressEnv, wantEgress: true},
+		{name: "egress, with credential injection off", env: egressEnv, provider: `{"enabled":false}`, wantEgress: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			loadEnv(t)
+			if tc.env != "" {
+				t.Setenv(tc.env, "true")
+			}
+			if tc.provider != "" {
+				t.Setenv("ATE_CREDENTIAL_PROVIDER", tc.provider)
+			}
+			cfg, err := Load(Options{})
+			if err != nil {
+				t.Fatalf("Load() error = %v", err)
+			}
+			if cfg.NoAtenetRouter != tc.wantRouter || cfg.NoAtenetEgress != tc.wantEgress {
+				t.Errorf("NoAtenetRouter, NoAtenetEgress = %v, %v, want %v, %v",
+					cfg.NoAtenetRouter, cfg.NoAtenetEgress, tc.wantRouter, tc.wantEgress)
+			}
+		})
+	}
+}
+
 func TestLoadIngressAllowedSPIFFEIDs(t *testing.T) {
 	const a, b = "spiffe://cluster.local/ns/a/sa/a", "spiffe://cluster.local/ns/b/sa/b"
 	for _, tc := range []struct {
