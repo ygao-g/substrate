@@ -764,6 +764,59 @@ spec:
 	}
 }
 
+// The manifest names the atenet-egress Service, so an install without
+// atenet-egress has to drop the address.
+func TestSetAPIServerArgsWithoutGateway(t *testing.T) {
+	const manifest = `apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ate-api-server
+  namespace: ate-system
+spec:
+  template:
+    spec:
+      containers:
+      - name: ate-api-server
+        args:
+        - --ingress-router-spiffe-id=stale
+        - --default-egress-gateway-address=atenet-egress.ate-system.svc:443
+`
+	for _, tc := range []struct {
+		name string
+		set  func([]*unstructured.Unstructured) error
+		want []string
+	}{
+		{
+			name: "atenet-egress installed keeps the address",
+			set:  func(objs []*unstructured.Unstructured) error { return setAPIServerEgressAddressArg(objs, false) },
+			want: []string{
+				"--ingress-router-spiffe-id=stale",
+				"--default-egress-gateway-address=atenet-egress.ate-system.svc:443",
+			},
+		},
+		{
+			name: "no atenet-egress drops the address",
+			set:  func(objs []*unstructured.Unstructured) error { return setAPIServerEgressAddressArg(objs, true) },
+			want: []string{"--ingress-router-spiffe-id=stale"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			objs, err := kube.DecodeManifestBytes([]byte(manifest))
+			if err != nil {
+				t.Fatalf("DecodeManifestBytes() error = %v", err)
+			}
+			if err := tc.set(objs); err != nil {
+				t.Fatalf("set() error = %v", err)
+			}
+			containers, _, _ := unstructured.NestedSlice(objs[0].Object, "spec", "template", "spec", "containers")
+			args, _, _ := unstructured.NestedStringSlice(containers[0].(map[string]any), "args")
+			if diff := cmp.Diff(tc.want, args); diff != "" {
+				t.Errorf("ate-api-server args (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 func TestCreateAPIServerEnvVarsOmitsAuthz(t *testing.T) {
 	e := &Env{Cfg: &config.Config{
 		TransferGSAName: testTransferGSAName, ProjectID: testProjectID,
