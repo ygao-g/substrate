@@ -760,3 +760,52 @@ func TestUnaryServerInterceptor_SystemPrincipals(t *testing.T) {
 		})
 	}
 }
+
+// With no SPIFFE ID for a gateway role, the install's gateway identities hold
+// nothing, and the other system roles are unchanged.
+func TestUnaryServerInterceptor_GatewayRolesWithoutHolder(t *testing.T) {
+	ctx := context.Background()
+	pool := startPostgres(t)
+	fgaServer, err := NewOpenFGAServer(pool)
+	if err != nil {
+		t.Fatalf("NewOpenFGAServer failed: %v", err)
+	}
+	t.Cleanup(fgaServer.Close)
+	system := testSystemPrincipals()
+	egressID, routerID := system.EgressGatewaySPIFFEIDs[0], system.IngressRouterSPIFFEIDs[0]
+	system.EgressGatewaySPIFFEIDs, system.IngressRouterSPIFFEIDs = nil, nil
+	authorizer, _, err := New(ctx, pool, fgaServer, nil, system)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+
+	actor := &ateapi.ObjectRef{Atespace: "team-a", Name: "runner"}
+	tests := []struct {
+		name       string
+		spiffeID   string
+		fullMethod string
+		req        any
+		wantCode   codes.Code
+	}{
+		{"egress gateway cannot get actor", egressID, ateapi.Control_GetActor_FullMethodName, &ateapi.GetActorRequest{Actor: actor}, codes.PermissionDenied},
+		{"egress gateway cannot get egress policy", egressID, ateapi.Control_GetActorEgressPolicy_FullMethodName, &ateapi.GetActorEgressPolicyRequest{Actor: actor}, codes.PermissionDenied},
+		{"egress gateway cannot mint actor JWT", egressID, ateapi.Control_MintActorJwt_FullMethodName, &ateapi.MintActorJwtRequest{Actor: actor}, codes.PermissionDenied},
+		{"egress gateway cannot list actors", egressID, ateapi.Control_ListActors_FullMethodName, &ateapi.ListActorsRequest{}, codes.PermissionDenied},
+		{"ingress router cannot resume actor", routerID, ateapi.Control_ResumeActor_FullMethodName, &ateapi.ResumeActorRequest{Actor: actor}, codes.PermissionDenied},
+		{"ingress router cannot list actors", routerID, ateapi.Control_ListActors_FullMethodName, &ateapi.ListActorsRequest{}, codes.PermissionDenied},
+		{"controller lists workers", system.ControllerSPIFFEID, ateapi.Control_ListWorkers_FullMethodName, &ateapi.ListWorkersRequest{}, codes.OK},
+	}
+
+	interceptor := UnaryServerInterceptor(authorizer)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			userCtx := principal.InjectContext(ctx, principal.PrincipalInfo{ID: tc.spiffeID, Kind: principal.KindMTLS})
+			_, err := interceptor(userCtx, tc.req, &grpc.UnaryServerInfo{FullMethod: tc.fullMethod}, func(context.Context, any) (any, error) {
+				return "ok", nil
+			})
+			if apierror.Code(err) != tc.wantCode {
+				t.Errorf("apierror.Code(err) = %v, want %v (err: %v)", apierror.Code(err), tc.wantCode, err)
+			}
+		})
+	}
+}
