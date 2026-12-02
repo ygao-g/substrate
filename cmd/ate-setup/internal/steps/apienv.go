@@ -374,6 +374,9 @@ func (e *Env) withGatewaySettings(objs []*unstructured.Unstructured) ([]*unstruc
 	if err := setAPIServerEgressGatewayArgs(objs, e.Namespace(), e.Cfg.EgressGatewayExtraSPIFFEIDs); err != nil {
 		return nil, err
 	}
+	if err := setAPIServerEgressAddressArg(objs, e.Cfg.NoAtenetEgress); err != nil {
+		return nil, err
+	}
 	return objs, nil
 }
 
@@ -409,6 +412,20 @@ func setAPIServerEgressGatewayArgs(objs []*unstructured.Unstructured, namespace 
 		}
 	}
 	return setAPIServerFlag(objs, apiServerEgressGatewayFlag, ids)
+}
+
+// apiServerEgressAddressFlag is the ate-api-server flag
+// setAPIServerEgressAddressArg owns.
+const apiServerEgressAddressFlag = "--default-egress-gateway-address"
+
+// setAPIServerEgressAddressArg keeps the egress gateway address the manifest
+// carries, the atenet-egress Service. Without atenet-egress it drops the flag,
+// which leaves actors with no TCP egress.
+func setAPIServerEgressAddressArg(objs []*unstructured.Unstructured, noAtenetEgress bool) error {
+	if !noAtenetEgress {
+		return nil
+	}
+	return setAPIServerFlag(objs, apiServerEgressAddressFlag, nil)
 }
 
 // setAPIServerFlag replaces every flag arg on ate-api-server's container in

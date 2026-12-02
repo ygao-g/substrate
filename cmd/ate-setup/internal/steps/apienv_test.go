@@ -764,6 +764,113 @@ spec:
 	}
 }
 
+// The manifest names the atenet-egress Service, so an install without
+// atenet-egress has to drop the address.
+func TestSetAPIServerArgsWithoutGateway(t *testing.T) {
+	const manifest = `apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ate-api-server
+  namespace: ate-system
+spec:
+  template:
+    spec:
+      containers:
+      - name: ate-api-server
+        args:
+        - --ingress-router-spiffe-id=stale
+        - --default-egress-gateway-address=atenet-egress.ate-system.svc:443
+`
+	for _, tc := range []struct {
+		name string
+		set  func([]*unstructured.Unstructured) error
+		want []string
+	}{
+		{
+			name: "atenet-egress installed keeps the address",
+			set:  func(objs []*unstructured.Unstructured) error { return setAPIServerEgressAddressArg(objs, false) },
+			want: []string{
+				"--ingress-router-spiffe-id=stale",
+				"--default-egress-gateway-address=atenet-egress.ate-system.svc:443",
+			},
+		},
+		{
+			name: "no atenet-egress drops the address",
+			set:  func(objs []*unstructured.Unstructured) error { return setAPIServerEgressAddressArg(objs, true) },
+			want: []string{"--ingress-router-spiffe-id=stale"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			objs, err := kube.DecodeManifestBytes([]byte(manifest))
+			if err != nil {
+				t.Fatalf("DecodeManifestBytes() error = %v", err)
+			}
+			if err := tc.set(objs); err != nil {
+				t.Fatalf("set() error = %v", err)
+			}
+			containers, _, _ := unstructured.NestedSlice(objs[0].Object, "spec", "template", "spec", "containers")
+			args, _, _ := unstructured.NestedStringSlice(containers[0].(map[string]any), "args")
+			if diff := cmp.Diff(tc.want, args); diff != "" {
+				t.Errorf("ate-api-server args (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// Each skip setting acts on its own gateway: the system bundle loses that
+// gateway, and without atenet-egress ate-api-server gets no egress address.
+func TestWithGatewaySettings(t *testing.T) {
+	const address = "--default-egress-gateway-address=atenet-egress.ate-system.svc:443"
+	bundle := &Env{Cfg: &config.Config{Root: repoRoot(t), Router: config.RouterEnvoy, Kind: true}}
+	manifest, err := bundle.render(bundle.Cfg.Path(SystemOverlay(bundle.Cfg)))
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	for _, tc := range []struct {
+		name                   string
+		noRouter, noEgress     bool
+		wantArgs               []string
+		wantRouter, wantEgress bool
+	}{
+		{name: "both gateways", wantArgs: []string{address}, wantRouter: true, wantEgress: true},
+		{name: "no router", noRouter: true, wantArgs: []string{address}, wantEgress: true},
+		{name: "no egress", noEgress: true, wantRouter: true},
+		{name: "neither gateway", noRouter: true, noEgress: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			objs, err := kube.DecodeManifestBytes(manifest)
+			if err != nil {
+				t.Fatalf("DecodeManifestBytes() error = %v", err)
+			}
+			e := &Env{Cfg: &config.Config{NoAtenetRouter: tc.noRouter, NoAtenetEgress: tc.noEgress}}
+			if objs, err = e.withGatewaySettings(objs); err != nil {
+				t.Fatalf("withGatewaySettings() error = %v", err)
+			}
+			var gatewayArgs []string
+			containers, _, _ := unstructured.NestedSlice(findObject(objs, "Deployment", "ate-api-server").Object, "spec", "template", "spec", "containers")
+			for _, c := range containers {
+				if container := c.(map[string]any); container["name"] == "ate-api-server" {
+					args, _, _ := unstructured.NestedStringSlice(container, "args")
+					for _, arg := range args {
+						if strings.Contains(arg, "spiffe-id") || strings.Contains(arg, "default-egress-gateway-address") {
+							gatewayArgs = append(gatewayArgs, arg)
+						}
+					}
+				}
+			}
+			if diff := cmp.Diff(tc.wantArgs, gatewayArgs); diff != "" {
+				t.Errorf("ate-api-server gateway args (-want +got):\n%s", diff)
+			}
+			if got := findObject(objs, "Deployment", "atenet-router") != nil; got != tc.wantRouter {
+				t.Errorf("deployment/atenet-router in the bundle = %v, want %v", got, tc.wantRouter)
+			}
+			if got := findObject(objs, "NetworkPolicy", "atenet-egress") != nil; got != tc.wantEgress {
+				t.Errorf("networkpolicy/atenet-egress in the bundle = %v, want %v", got, tc.wantEgress)
+			}
+		})
+	}
+}
+
 func TestCreateAPIServerEnvVarsOmitsAuthz(t *testing.T) {
 	e := &Env{Cfg: &config.Config{
 		TransferGSAName: testTransferGSAName, ProjectID: testProjectID,
