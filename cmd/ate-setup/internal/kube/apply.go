@@ -238,7 +238,11 @@ func (c *Client) DeleteApplied(ctx context.Context, objs []*unstructured.Unstruc
 	}
 	// The objects without a manager go first. After a failure, the next run
 	// then still finds an applied object beside them.
-	return c.Delete(ctx, append(unmanaged, applied...))
+	toDelete := append(unmanaged, applied...)
+	for _, obj := range toDelete {
+		log.Infof("Deleting %s", Describe(obj))
+	}
+	return c.Delete(ctx, toDelete)
 }
 
 func logKept(obj *unstructured.Unstructured) {

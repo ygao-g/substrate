@@ -181,8 +181,9 @@ func TestDeleteApplied(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		// cluster holds the managedFields of each ConfigMap that exists.
-		cluster    map[string]managers
-		failDelete bool
+		cluster map[string]managers
+		// fail is the verb that the cluster refuses.
+		fail string
 		// want lists the deleted ConfigMaps, in the order of the deletes.
 		want    []string
 		wantErr bool
@@ -208,7 +209,8 @@ func TestDeleteApplied(t *testing.T) {
 		{name: "no manager, with an object of another tool", cluster: map[string]managers{"a": {otherTool}, "b": nil}},
 		{name: "no manager, alone", cluster: map[string]managers{"b": nil}},
 		{name: "nothing exists"},
-		{name: "a delete fails", cluster: map[string]managers{"a": {applied}}, failDelete: true, wantErr: true},
+		{name: "a delete fails", cluster: map[string]managers{"a": {applied}}, fail: "delete", wantErr: true},
+		{name: "a read fails", cluster: map[string]managers{"a": {applied}}, fail: "get", wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var objs []*unstructured.Unstructured
@@ -232,9 +234,9 @@ func TestDeleteApplied(t *testing.T) {
 				{GroupVersion: "v1", APIResources: []metav1.APIResource{{Name: "configmaps", Kind: "ConfigMap", Namespaced: true}}},
 			}
 			dc := dynamicfake.NewSimpleDynamicClient(clientgoscheme.Scheme, existing...)
-			if tc.failDelete {
-				dc.PrependReactor("delete", "configmaps", func(ktesting.Action) (bool, runtime.Object, error) {
-					return true, nil, errors.New("delete refused")
+			if tc.fail != "" {
+				dc.PrependReactor(tc.fail, "configmaps", func(ktesting.Action) (bool, runtime.Object, error) {
+					return true, nil, errors.New(tc.fail + " refused")
 				})
 			}
 			c := NewFromClients(nil, cs, dc, cs.Discovery())
