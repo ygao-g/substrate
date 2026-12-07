@@ -180,6 +180,11 @@ func buildConfig(root string, env map[string]string, r *Resolved) (*Config, erro
 	if r.Bool(kindEnabledKey) {
 		applyKindDefaults(r)
 	}
+	// Default --default-egress-gateway-address to empty when --no-atenet-egress
+	// is set.
+	if r.Bool("atenet.egress.skip") && !r.Supplied("ateapi.defaultEgressGatewayAddress") {
+		r.set("ateapi.defaultEgressGatewayAddress", "", OriginDefault)
+	}
 
 	rolloutTimeout := r.Duration("rolloutTimeout")
 	if r.Supplied("rolloutTimeout") && rolloutTimeout <= 0 {
@@ -298,12 +303,6 @@ func buildConfig(root string, env map[string]string, r *Resolved) (*Config, erro
 		kubeconfigEnv:                  kubeconfigEnv,
 		shellEnv:                       env,
 		resolved:                       r,
-	}
-
-	// Default --default-egress-gateway-address to empty when --no-atenet-egress
-	// is set.
-	if cfg.NoAtenetEgress && !r.Supplied("ateapi.defaultEgressGatewayAddress") {
-		cfg.DefaultEgressGatewayAddress = ""
 	}
 
 	if err := validateResolved(cfg, r); err != nil {

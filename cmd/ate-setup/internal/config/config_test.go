@@ -493,6 +493,13 @@ func TestLoadDefaultEgressGatewayAddress(t *testing.T) {
 			if cfg.DefaultEgressGatewayAddress != tc.want {
 				t.Errorf("DefaultEgressGatewayAddress = %q, want %q", cfg.DefaultEgressGatewayAddress, tc.want)
 			}
+			if got := cfg.Resolved().String("ateapi.defaultEgressGatewayAddress"); got != tc.want {
+				t.Errorf("the report shows %q, want %q", got, tc.want)
+			}
+			// The record holds the address only when a channel supplied it.
+			if got := cfg.Resolved().Supplied("ateapi.defaultEgressGatewayAddress"); got != tc.set {
+				t.Errorf("Supplied(ateapi.defaultEgressGatewayAddress) = %t, want %t", got, tc.set)
+			}
 		})
 	}
 }

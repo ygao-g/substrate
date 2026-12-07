@@ -162,12 +162,15 @@ func kindDescription(k ValueKind) string {
 //
 // A key outside the registry is ignored; there is no setting to describe it
 // with and nothing would report it.
+//
+// With OriginDefault the value is a default that no channel supplied: the
+// report shows it, and the record leaves it out.
 func (r *Resolved) set(key, raw string, from Origin) {
 	v, ok := r.values[key]
 	if !ok {
 		return
 	}
-	v.Raw, v.From, v.Supplied = raw, from, true
+	v.Raw, v.From, v.Supplied = raw, from, from != OriginDefault
 	r.values[key] = v
 }
 
