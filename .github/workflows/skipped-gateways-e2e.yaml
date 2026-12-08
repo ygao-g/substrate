@@ -45,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        gateway: [atenet-egress]
+        gateway: [atenet-egress, atenet-router]
     env:
       # Short atelet snapshot delays, for the install and for each ate-setup
       # command of the suite.

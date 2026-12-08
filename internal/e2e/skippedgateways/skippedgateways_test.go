@@ -96,6 +96,8 @@ var (
 	services            = corev1.SchemeGroupVersion.WithResource("services")
 	deployments         = appsv1.SchemeGroupVersion.WithResource("deployments")
 	networkPolicies     = networkingv1.SchemeGroupVersion.WithResource("networkpolicies")
+	roles               = rbacv1.SchemeGroupVersion.WithResource("roles")
+	roleBindings        = rbacv1.SchemeGroupVersion.WithResource("rolebindings")
 	clusterRoles        = rbacv1.SchemeGroupVersion.WithResource("clusterroles")
 	clusterRoleBindings = rbacv1.SchemeGroupVersion.WithResource("clusterrolebindings")
 )
@@ -156,6 +158,25 @@ var gateways = []gateway{{
 	},
 	unserved: fetchFails,
 	served:   fetchSucceeds,
+}, {
+	name:  "atenet-router",
+	other: "atenet-egress",
+	// No allowlist: ate-setup refuses one when it skips the router.
+	skip:        []string{"--no-atenet-router", bundled},
+	skippedArgs: []string{"--ingress-router-spiffe-id="},
+	workloads: []object{
+		{resource: serviceAccounts, name: "atenet-router"},
+		{resource: roles, name: "atenet-router-endpointslices"},
+		{resource: roleBindings, name: "atenet-router-endpointslices"},
+		{resource: configMaps, name: "atenet-router-envoy-config"},
+		{resource: deployments, name: "atenet-router"},
+		{resource: services, name: "atenet-router"},
+	},
+	kept: []object{
+		{resource: networkPolicies, name: "atenet-router"},
+	},
+	unserved: actorRuns,
+	served:   requestSucceeds,
 }}
 
 // skippedGateway returns the gateway that skippedGatewayEnv names.
@@ -679,10 +700,28 @@ func fetchSucceeds(ctx context.Context, t *testing.T, c *cluster) {
 	// ate-api-server sends the gateway's address when an actor starts, so an
 	// actor that started without the gateway needs a new activation.
 	c.restartActor(ctx, t)
+	requestSucceeds(ctx, t, c)
+}
+
+// requestSucceeds checks that the actor answers through atenet-router and
+// reaches the origin. It does not restart the actor: a worker admits
+// atenet-router by its identity, whenever the actor started.
+func requestSucceeds(ctx context.Context, t *testing.T, c *cluster) {
+	t.Helper()
+	c.requireRunning(ctx, t)
 	router := c.newRouter(ctx, t)
 	defer router.Close()
 	poll(t, "a fetch of "+c.originURL()+" from the actor to report status 200", func() (bool, string) {
 		got := c.fetch(ctx, t, router)
 		return got.Status == "200" && got.Error == "", fmt.Sprintf("status %q, error %q", got.Status, got.Error)
 	})
+}
+
+// actorRuns checks that the actor runs. The suite sends it no request: the
+// row's workloads hold the router's Deployment, so the checks before this one
+// show that no router Pod is there to send one through.
+func actorRuns(ctx context.Context, t *testing.T, c *cluster) {
+	t.Helper()
+	c.requireRunning(ctx, t)
+	t.Logf("Actor %s/%s runs without atenet-router", c.actor.GetAtespace(), c.actor.GetName())
 }
