@@ -11,6 +11,10 @@ $ go test -v ./internal/e2e/suites/... -args --e2e
 * e2e tests live under `internal/e2e/suites/<suite>`. The upgrade suite lives in
   `internal/e2e/upgrade` instead, so the default run leaves it out: it upgrades
   the cluster it runs on. `.github/workflows/upgrade-e2e.yaml` runs it.
+  The skipped gateways suite lives in `internal/e2e/skippedgateways` for the
+  same reason: it installs and deletes a gateway on a cluster that was
+  installed without it, the one `E2E_SKIPPED_GATEWAY` names.
+  `.github/workflows/skipped-gateways-e2e.yaml` runs it.
 * Each suite should implement TestMain using e2e.RunTestMain()
   * e2e tests will be skipped for ordinary unit tests unless the `--e2e` flag
     is set e.g. `go test ./internal/e2e/suites/... -args --e2e`
@@ -61,6 +65,7 @@ a checkpoint). The upgrade suite runs `ate-setup` with `--config
 $E2E_ATE_SETUP_CONFIG` when it is set, and otherwise with `--kind`, which
 `E2E_ATE_SETUP_FLAGS` replaces. With a record of pre-built images, it rolls the
 pool to the worker image for its sandbox class at the record's tag.
+The skipped gateways suite builds its `ate-setup` commands the same way.
 
 ## Settings
 

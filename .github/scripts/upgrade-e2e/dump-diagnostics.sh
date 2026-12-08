@@ -14,11 +14,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Prints the state of the kind cluster after a failed upgrade: the worker
+# Prints the state of the kind cluster after a failed run: the worker
 # pools and pods, the system workloads, and the logs of the system pods and of
 # every worker pod. The actors' worker logs say what happened to each actor.
 #
-# Used by .github/workflows/upgrade-e2e.yaml. Every command is best effort.
+# Used by .github/workflows/upgrade-e2e.yaml and
+# .github/workflows/skipped-gateways-e2e.yaml. Every command is best effort.
 
 set -o nounset -o pipefail
 

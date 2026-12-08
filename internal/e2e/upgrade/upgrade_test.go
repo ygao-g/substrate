@@ -51,7 +51,6 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -295,7 +294,7 @@ func runStep(ctx context.Context, t *testing.T, api *api, h *harness, actors []*
 		if step != stepController {
 			templates = workerTemplates(ctx, t, h.k8s, pool)
 		}
-		ateSetup(t, strings.Fields(step)...)
+		e2e.AteSetup(t, strings.Fields(step)...)
 		// deploy ate-system reapplies ate-api-server too.
 		if step == stepAPIServer || step == stepSystem {
 			api.reconnect(ctx, t)
@@ -763,38 +762,6 @@ func podUsesImage(pod *corev1.Pod, image string) bool {
 	return false
 }
 
-// ateSetup runs this checkout's ate-setup.
-func ateSetup(t *testing.T, args ...string) {
-	t.Helper()
-	name, cmd := ateSetupCommand(t, args...)
-	e2e.RunCmd(t, name, cmd...)
-}
-
-func ateSetupCommand(t *testing.T, args ...string) (name string, cmd []string) {
-	t.Helper()
-	root, err := e2e.FindRepoRoot()
-	if err != nil {
-		t.Fatalf("FindRepoRoot: %v", err)
-	}
-	cmd = []string{"run", filepath.Join(root, "cmd", "ate-setup")}
-	switch {
-	case os.Getenv("E2E_ATE_SETUP_CONFIG") != "":
-		cmd = append(cmd, "--config="+os.Getenv("E2E_ATE_SETUP_CONFIG"))
-	case os.Getenv("E2E_ATE_SETUP_FLAGS") != "":
-		cmd = append(cmd, strings.Fields(os.Getenv("E2E_ATE_SETUP_FLAGS"))...)
-	default:
-		cmd = append(cmd, "--kind")
-	}
-	if e2e.KubeContext != "" {
-		cmd = append(cmd, "--context="+e2e.KubeContext)
-	}
-	// The 60 s default leaves little room on a loaded CI runner. The atelet
-	// step passes the runbook's timeout, which comes later and wins.
-	cmd = append(cmd, "--rollout-timeout=5m")
-	cmd = append(cmd, args...)
-	return "go", cmd
-}
-
 // newWorkerImage returns the worker image for class to roll the pool to. With
 // pre-built images it is the one at the record's tag, pinned by digest as the
 // runbook does. From source, this checkout builds and pushes it.
@@ -862,7 +829,7 @@ func prebuiltImages(t *testing.T) (repo, tag string) {
 func publishWorkerImage(t *testing.T, class atev1.SandboxClass) string {
 	t.Helper()
 	image := "ateworker-" + string(class)
-	name, cmd := ateSetupCommand(t, "publish", "worker-images")
+	name, cmd := e2e.AteSetupCommand(t, "publish", "worker-images")
 	out := e2e.RunCmdOutput(t, nil, name, cmd...)
 	for line := range strings.Lines(string(out)) {
 		if ref, ok := strings.CutPrefix(strings.TrimSpace(line), image+": "); ok {
