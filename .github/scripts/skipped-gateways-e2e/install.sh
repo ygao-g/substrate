@@ -24,7 +24,7 @@
 
 set -o errexit -o nounset -o pipefail
 
-gateway="${1:?usage: install.sh atenet-egress}"
+gateway="${1:?usage: install.sh atenet-egress|atenet-router}"
 # The suite's router client (internal/e2e/ingressauth.go).
 client=spiffe://cluster.local/ns/ate-e2e-router-client/sa/router-client
 
@@ -32,8 +32,11 @@ case "${gateway}" in
 atenet-egress)
   flags=(--no-atenet-egress "--ingress-allowed-spiffe-ids=${client}")
   ;;
+atenet-router)
+  flags=(--no-atenet-router '--credential-provider={"name":"k8s.io"}')
+  ;;
 *)
-  echo "unknown gateway ${gateway}, want atenet-egress" >&2
+  echo "unknown gateway ${gateway}, want atenet-egress or atenet-router" >&2
   exit 1
   ;;
 esac
