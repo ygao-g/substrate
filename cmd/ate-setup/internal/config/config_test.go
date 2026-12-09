@@ -68,6 +68,7 @@ func loadEnv(t *testing.T) {
 		"ATE_IMAGE_REPO",
 		"ATE_IMAGE_TAG",
 		"ATE_INGRESS_ALLOWED_SPIFFE_IDS",
+		"ATE_INGRESS_ROUTER_EXTRA_SPIFFE_IDS",
 		"ATE_INSTALL_CLUSTER_SIZE",
 		"ATE_INSTALL_CORDON_SYSTEM_INFRA_COMPONENTS",
 		"ATE_INSTALL_E2E_TUNING",
@@ -417,41 +418,55 @@ func TestLoadIngressAllowedSPIFFEIDs(t *testing.T) {
 	}
 }
 
-func TestLoadEgressGatewayExtraSPIFFEIDs(t *testing.T) {
+func TestLoadGatewayExtraSPIFFEIDs(t *testing.T) {
 	const a, b = "spiffe://cluster.local/ns/a/sa/a", "spiffe://cluster.local/ns/b/sa/b"
-	for _, tc := range []struct {
-		name    string
-		env     string
-		want    []string
-		wantErr string
+	for _, s := range []struct {
+		key, env string
+		ids      func(*Config) []string
 	}{
-		{name: "unset", want: nil},
-		{name: "several, with stray separators", env: " " + a + ",," + b + ", ", want: []string{a, b}},
-		{name: "not a SPIFFE ID", env: a + ",https://example.com/x", wantErr: "ateapi.authz.egressGatewayExtraSPIFFEIDs must be a comma-separated list of SPIFFE IDs"},
+		{
+			key: "ateapi.authz.egressGatewayExtraSPIFFEIDs", env: "ATE_EGRESS_GATEWAY_EXTRA_SPIFFE_IDS",
+			ids: func(c *Config) []string { return c.EgressGatewayExtraSPIFFEIDs },
+		},
+		{
+			key: "ateapi.authz.ingressRouterExtraSPIFFEIDs", env: "ATE_INGRESS_ROUTER_EXTRA_SPIFFE_IDS",
+			ids: func(c *Config) []string { return c.IngressRouterExtraSPIFFEIDs },
+		},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			loadEnv(t)
-			if tc.env != "" {
-				t.Setenv("ATE_EGRESS_GATEWAY_EXTRA_SPIFFE_IDS", tc.env)
-			}
-			cfg, err := Load(Options{})
-			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("Load() error = %v, want one containing %q", err, tc.wantErr)
+		for _, tc := range []struct {
+			name    string
+			value   string
+			want    []string
+			wantErr string
+		}{
+			{name: "unset", want: nil},
+			{name: "several, with stray separators", value: " " + a + ",," + b + ", ", want: []string{a, b}},
+			{name: "not a SPIFFE ID", value: a + ",https://example.com/x", wantErr: s.key + " must be a comma-separated list of SPIFFE IDs"},
+		} {
+			t.Run(s.env+"/"+tc.name, func(t *testing.T) {
+				loadEnv(t)
+				if tc.value != "" {
+					t.Setenv(s.env, tc.value)
 				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("Load() error = %v", err)
-			}
-			if !slices.Equal(cfg.EgressGatewayExtraSPIFFEIDs, tc.want) {
-				t.Errorf("EgressGatewayExtraSPIFFEIDs = %q, want %q", cfg.EgressGatewayExtraSPIFFEIDs, tc.want)
-			}
-			got, exported := scriptEnvMap(t, cfg)["ATE_EGRESS_GATEWAY_EXTRA_SPIFFE_IDS"]
-			if want := strings.Join(tc.want, ","); exported != (want != "") || got != want {
-				t.Errorf("ScriptEnv() ATE_EGRESS_GATEWAY_EXTRA_SPIFFE_IDS = %q (exported %v), want %q", got, exported, want)
-			}
-		})
+				cfg, err := Load(Options{})
+				if tc.wantErr != "" {
+					if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+						t.Fatalf("Load() error = %v, want one containing %q", err, tc.wantErr)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatalf("Load() error = %v", err)
+				}
+				if got := s.ids(cfg); !slices.Equal(got, tc.want) {
+					t.Errorf("%s = %q, want %q", s.key, got, tc.want)
+				}
+				got, exported := scriptEnvMap(t, cfg)[s.env]
+				if want := strings.Join(tc.want, ","); exported != (want != "") || got != want {
+					t.Errorf("ScriptEnv() %s = %q (exported %v), want %q", s.env, got, exported, want)
+				}
+			})
+		}
 	}
 }
 
