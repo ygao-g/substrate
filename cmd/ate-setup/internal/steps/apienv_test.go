@@ -802,10 +802,14 @@ spec:
         args:
         - --default-egress-gateway-address=atenet-egress.ate-system.svc:443
 `
-	const owners = "system:serviceaccount:ate-system:ate-client"
+	const (
+		owners      = "system:serviceaccount:ate-system:ate-client"
+		otherRouter = "spiffe://cluster.local/ns/plugins/sa/router"
+	)
 	for _, tc := range []struct {
 		name               string
 		address            string
+		routerExtras       []string
 		noRouter, noEgress bool
 		want               []string
 	}{
@@ -827,6 +831,24 @@ spec:
 			want: []string{
 				"--authz-bootstrap-owners=" + owners,
 				"--ingress-router-spiffe-id=",
+			},
+		},
+		{
+			name:         "router extras follow atenet-router's ID",
+			routerExtras: []string{otherRouter},
+			want: []string{
+				"--authz-bootstrap-owners=" + owners,
+				"--ingress-router-spiffe-id=spiffe://cluster.local/ns/ate-system/sa/atenet-router",
+				"--ingress-router-spiffe-id=" + otherRouter,
+			},
+		},
+		{
+			name:         "no atenet-router passes only the router extras",
+			routerExtras: []string{otherRouter},
+			noRouter:     true,
+			want: []string{
+				"--authz-bootstrap-owners=" + owners,
+				"--ingress-router-spiffe-id=" + otherRouter,
 			},
 		},
 		{
@@ -852,6 +874,7 @@ spec:
 			e := &Env{Kube: kc, Cfg: &config.Config{
 				APIAuthzBootstrapOwners:     owners,
 				DefaultEgressGatewayAddress: tc.address,
+				IngressRouterExtraSPIFFEIDs: tc.routerExtras,
 				NoAtenetRouter:              tc.noRouter,
 				NoAtenetEgress:              tc.noEgress,
 			}}
