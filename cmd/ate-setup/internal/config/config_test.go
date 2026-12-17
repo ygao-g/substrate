@@ -61,6 +61,7 @@ func loadEnv(t *testing.T) {
 		"ATE_API_POSTGRES_SCHEMA",
 		"ATE_API_POSTGRES_SERVER_CA_FILE",
 		"ATE_ATENET_DATAPLANE",
+		"ATE_ATUNNEL_CLIENT_EXTRA_SPIFFE_IDS",
 		"ATE_CREDENTIAL_PROVIDER",
 		"ATE_DEFAULT_EGRESS_GATEWAY_ADDRESS",
 		"ATE_EGRESS_GATEWAY_EXTRA_SPIFFE_IDS",
@@ -390,6 +391,7 @@ func TestLoadSPIFFEIDLists(t *testing.T) {
 		{key: "ingressAllowedSPIFFEIDs", env: "ATE_INGRESS_ALLOWED_SPIFFE_IDS", field: func(c *Config) []string { return c.IngressAllowedSPIFFEIDs }},
 		{key: "ateapi.authz.egressGatewayExtraSPIFFEIDs", env: "ATE_EGRESS_GATEWAY_EXTRA_SPIFFE_IDS", field: func(c *Config) []string { return c.EgressGatewayExtraSPIFFEIDs }},
 		{key: "ateapi.authz.ingressRouterExtraSPIFFEIDs", env: "ATE_INGRESS_ROUTER_EXTRA_SPIFFE_IDS", field: func(c *Config) []string { return c.IngressRouterExtraSPIFFEIDs }},
+		{key: "atecontroller.atunnelClientExtraSPIFFEIDs", env: "ATE_ATUNNEL_CLIENT_EXTRA_SPIFFE_IDS", field: func(c *Config) []string { return c.AtunnelClientExtraSPIFFEIDs }},
 	} {
 		for _, tc := range []struct {
 			name    string

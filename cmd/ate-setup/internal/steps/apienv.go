@@ -408,7 +408,7 @@ func setAPIServerEgressGatewayArgs(objs []*unstructured.Unstructured, namespace 
 func gatewayRoleIDs(builtIn string, extras []string, noBuiltIn bool) []string {
 	var ids []string
 	if !noBuiltIn && len(extras) > 0 {
-		// Passing the flag replaces ate-api-server's default.
+		// Passing the flag replaces the component's default.
 		ids = []string{builtIn}
 	}
 	for _, id := range extras {

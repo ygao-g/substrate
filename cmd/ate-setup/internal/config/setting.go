@@ -223,6 +223,12 @@ var Registry = []Setting{
 			"The role resumes actors and lists them across all atespaces",
 	},
 	{
+		Key: "atecontroller.atunnelClientExtraSPIFFEIDs", Env: "ATE_ATUNNEL_CLIENT_EXTRA_SPIFFE_IDS",
+		Flag: "atunnel-client-extra-spiffe-ids", Kind: KindString,
+		Usage: "Comma-separated SPIFFE IDs that each worker admits on actor ingress next to atenet-router. " +
+			"A change rolls every WorkerPool",
+	},
+	{
 		Key: "ateapi.defaultEgressGatewayAddress", Env: "ATE_DEFAULT_EGRESS_GATEWAY_ADDRESS",
 		Flag: "default-egress-gateway-address", Kind: KindString,
 		Default: atenetEgressAddress,
