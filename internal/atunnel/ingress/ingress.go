@@ -102,7 +102,8 @@ type activation struct {
 	proxy *httputil.ReverseProxy
 }
 
-// NewServer creates a Server and validates its TLS material.
+// NewServer creates a Server and validates its TLS material. The server admits
+// no client when cfg.AllowedClientIDs is empty.
 func NewServer(cfg Config) (*Server, error) {
 	if cfg.CredentialBundlePath == "" {
 		return nil, fmt.Errorf("ingress: credential bundle path is required")
@@ -110,8 +111,8 @@ func NewServer(cfg Config) (*Server, error) {
 	if cfg.TrustBundlePath == "" {
 		return nil, fmt.Errorf("ingress: trust bundle path is required")
 	}
-	if len(cfg.AllowedClientIDs) == 0 || slices.Contains(cfg.AllowedClientIDs, "") {
-		return nil, fmt.Errorf("ingress: allowed client identity is required")
+	if slices.Contains(cfg.AllowedClientIDs, "") {
+		return nil, fmt.Errorf("ingress: allowed client identity must not be empty")
 	}
 	if cfg.Upstream == nil || cfg.Upstream.Scheme == "" || cfg.Upstream.Host == "" {
 		return nil, fmt.Errorf("ingress: upstream URL is required")
@@ -144,6 +145,9 @@ func NewServer(cfg Config) (*Server, error) {
 			if slices.Contains(cfg.AllowedClientIDs, uri.String()) {
 				return nil
 			}
+		}
+		if len(cfg.AllowedClientIDs) == 0 {
+			return fmt.Errorf("ingress: client is not allowed: no client identity is configured")
 		}
 		return fmt.Errorf("ingress: client is not %q", strings.Join(cfg.AllowedClientIDs, ","))
 	}
