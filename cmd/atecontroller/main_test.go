@@ -136,6 +136,30 @@ func TestLoadFlagsFromEnvWorkerPprof(t *testing.T) {
 	}
 }
 
+// A worker's atunnel cannot derive the router's namespace or ServiceAccount
+// itself, and it rejects the router when the ID names the wrong one.
+func TestAtunnelClientIDs(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name           string
+		namespace      string
+		serviceAccount string
+		want           []string
+	}{
+		{name: "default install", namespace: "ate-system", serviceAccount: "atenet-router", want: []string{"spiffe://cluster.local/ns/ate-system/sa/atenet-router"}},
+		{name: "relocated namespace", namespace: "substrate-test", serviceAccount: "atenet-router", want: []string{"spiffe://cluster.local/ns/substrate-test/sa/atenet-router"}},
+		{name: "prefixed ServiceAccount", namespace: "kagent-system", serviceAccount: "kagent-atenet-router", want: []string{"spiffe://cluster.local/ns/kagent-system/sa/kagent-atenet-router"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := atunnelClientIDs(tc.namespace, tc.serviceAccount)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("atunnelClientIDs(%q, %q) = %q, want %q", tc.namespace, tc.serviceAccount, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestNewControllerRuntimeLoggerVerbosity(t *testing.T) {
 	const probe = "verbosity-probe"
 

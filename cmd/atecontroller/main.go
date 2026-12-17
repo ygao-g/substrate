@@ -283,7 +283,7 @@ func main() {
 		},
 		SystemNamespace:      systemNamespace,
 		AteletServiceAccount: *ateletServiceAccount,
-		RouterServiceAccount: *routerServiceAccount,
+		AtunnelClientIDs:     atunnelClientIDs(systemNamespace, *routerServiceAccount),
 		DNSEgressPolicy:      *dnsEgressPolicy,
 		PreviewGates:         previewGates.Enabled(),
 		Recorder:             mgr.GetEventRecorder("workerpool-controller"),
@@ -365,6 +365,12 @@ func main() {
 		setupLog.Error(err, "problem running manager")
 		os.Exit(1)
 	}
+}
+
+// atunnelClientIDs returns the SPIFFE IDs each worker's atunnel admits on
+// actor ingress: the ID of routerServiceAccount in namespace.
+func atunnelClientIDs(namespace, routerServiceAccount string) []string {
+	return []string{installdefaults.SPIFFEID(namespace, routerServiceAccount)}
 }
 
 func loadFlagsFromEnv() error {
