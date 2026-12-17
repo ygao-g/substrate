@@ -142,7 +142,9 @@ func buildDeploymentApplyConfig(wp *atev1.WorkerPool, otel workerOTelSettings, p
 		// the worker's, so the controller passes their identities rather than
 		// letting worker assume the default install. --atunnel-client-identity
 		// has been accepted by every worker that carries this controller's
-		// contemporaries, so it is always safe to pass.
+		// contemporaries, so it is always safe to pass with one ID. A worker
+		// that predates the list reads several IDs as one and admits no
+		// client, and exits on an empty value.
 		"--atunnel-client-identity=" + strings.Join(atunnelClientIDs, ","),
 	}
 

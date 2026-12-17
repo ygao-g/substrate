@@ -140,21 +140,40 @@ func TestLoadFlagsFromEnvWorkerPprof(t *testing.T) {
 // itself, and it rejects the router when the ID names the wrong one.
 func TestAtunnelClientIDs(t *testing.T) {
 	t.Parallel()
+	const (
+		router = "spiffe://cluster.local/ns/ate-system/sa/atenet-router"
+		other  = "spiffe://cluster.local/ns/other/sa/router"
+		flag   = "--" + atunnelClientIdentityFlag + "="
+	)
 	for _, tc := range []struct {
 		name           string
 		namespace      string
 		serviceAccount string
+		args           []string
 		want           []string
+		wantErr        bool
 	}{
 		{name: "default install", namespace: "ate-system", serviceAccount: "atenet-router", want: []string{"spiffe://cluster.local/ns/ate-system/sa/atenet-router"}},
 		{name: "relocated namespace", namespace: "substrate-test", serviceAccount: "atenet-router", want: []string{"spiffe://cluster.local/ns/substrate-test/sa/atenet-router"}},
 		{name: "prefixed ServiceAccount", namespace: "kagent-system", serviceAccount: "kagent-atenet-router", want: []string{"spiffe://cluster.local/ns/kagent-system/sa/kagent-atenet-router"}},
+		{name: "flag with IDs replaces the router's ID", namespace: "ate-system", serviceAccount: "atenet-router", args: []string{flag + other}, want: []string{other}},
+		{name: "two IDs, sorted, duplicates dropped", args: []string{flag + other + "," + router, flag + other}, want: []string{router, other}},
+		{name: "flag with an empty value: no ID", namespace: "ate-system", serviceAccount: "atenet-router", args: []string{flag}},
+		{name: "not a SPIFFE ID", args: []string{flag + "atenet-router"}, wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := atunnelClientIDs(tc.namespace, tc.serviceAccount)
+			fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
+			ids := fs.StringSlice(atunnelClientIdentityFlag, nil, "")
+			if err := fs.Parse(tc.args); err != nil {
+				t.Fatalf("Parse(%q): %v", tc.args, err)
+			}
+			got, err := atunnelClientIDs(tc.namespace, tc.serviceAccount, fs.Changed(atunnelClientIdentityFlag), *ids)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("atunnelClientIDs(%q) error = %v, want error %t", tc.args, err, tc.wantErr)
+			}
 			if !slices.Equal(got, tc.want) {
-				t.Errorf("atunnelClientIDs(%q, %q) = %q, want %q", tc.namespace, tc.serviceAccount, got, tc.want)
+				t.Errorf("atunnelClientIDs(%q, %q, %q) = %q, want %q", tc.namespace, tc.serviceAccount, tc.args, got, tc.want)
 			}
 		})
 	}

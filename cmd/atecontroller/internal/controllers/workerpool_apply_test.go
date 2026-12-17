@@ -1161,6 +1161,35 @@ func TestBuildDeploymentAtunnelIdentitiesPrefixedServiceAccounts(t *testing.T) {
 	}
 }
 
+// The worker splits --atunnel-client-identity at commas, and admits no client
+// on an empty value.
+func TestBuildDeploymentAtunnelClientIdentity(t *testing.T) {
+	const other = "spiffe://cluster.local/ns/other/sa/router"
+	for _, tc := range []struct {
+		name string
+		ids  []string
+		want string
+	}{
+		{name: "one ID", ids: routerClientIDs, want: routerClientIDs[0]},
+		{name: "two IDs joined by a comma", ids: []string{other, routerClientIDs[0]}, want: other + "," + routerClientIDs[0]},
+		{name: "no ID renders an empty value"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := buildDeploymentApplyConfig(testWorkerPoolApplyConfig(nil), workerOTelSettings{}, WorkerPprofSettings{}, installdefaults.SystemNamespace, installdefaults.AteletServiceAccount, tc.ids, egresspolicy.DNSEgressPolicyEnforceInAtunnel, nil).
+				Spec.Template.Spec.Containers[0]
+			var got []string
+			for _, arg := range c.Args {
+				if strings.HasPrefix(arg, "--atunnel-client-identity") {
+					got = append(got, arg)
+				}
+			}
+			if diff := cmp.Diff([]string{"--atunnel-client-identity=" + tc.want}, got); diff != "" {
+				t.Errorf("--atunnel-client-identity args mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 // TestBuildDeploymentOmitsBrokerIdentityForCanonicalInstall pins the flag's
 // absence. A WorkerPool may still pin a worker from before
 // --atunnel-broker-identity existed, which exits on the unrecognized flag, so
