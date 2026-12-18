@@ -50,6 +50,7 @@ func (r atenetRouter) healthCheck() dataplaneHealthCheck {
 	case atenetRouterAgentgateway:
 		return dataplaneHealthCheck{url: "http://127.0.0.1:15021/healthz/ready", expectedBody: "ready"}
 	default:
+		// A standalone instance has no dataplane to poll.
 		return dataplaneHealthCheck{}
 	}
 }
@@ -58,11 +59,22 @@ func (r atenetRouter) healthCheck() dataplaneHealthCheck {
 // Only Envoy offers the router an active drain hook (its admin API);
 // agentgateway manages its own termination, so the shutdown sequence proceeds
 // straight to the ext_proc drain.
+// A standalone instance has no dataplane to drain.
 func (r atenetRouter) drainer(envoyAdminAddr string) dataplaneDrainer {
 	if r == atenetRouterEnvoy {
 		return newEnvoyDrainer(envoyAdminAddr)
 	}
 	return nil
+}
+
+// drainCompleteFile returns the path of the drain-complete marker, or "" for a
+// standalone instance: it has no dataplane container whose preStop hook polls
+// the marker.
+func (r atenetRouter) drainCompleteFile(path string) string {
+	if r == atenetRouterStandalone {
+		return ""
+	}
+	return path
 }
 
 func (s *RouterServer) startDataplane(ctx context.Context, g *errgroup.Group, parkCfg ingress.ParkedRequestConfig, traceRootSamplingPercent float64) error {
@@ -71,6 +83,9 @@ func (s *RouterServer) startDataplane(ctx context.Context, g *errgroup.Group, pa
 		return s.startEnvoyDataplane(ctx, g, parkCfg, traceRootSamplingPercent)
 	case atenetRouterAgentgateway:
 		// Agentgateway receives all routing configuration from its static file.
+		return nil
+	case atenetRouterStandalone:
+		// No dataplane runs in this pod.
 		return nil
 	default:
 		return fmt.Errorf("unsupported atenet router %q", s.cfg.atenetRouter())

@@ -137,7 +137,8 @@ func (s *RouterServer) Run(ctx context.Context) error {
 	// The drain-complete marker persists container restarts (emptyDir); a stale
 	// one would release the dataplane container's preStop hook the moment a
 	// later drain begins.
-	removeStaleDrainMarker(ctx, s.cfg.DrainCompleteFile)
+	drainCompleteFile := s.cfg.atenetRouter().drainCompleteFile(s.cfg.DrainCompleteFile)
+	removeStaleDrainMarker(ctx, drainCompleteFile)
 
 	serverboot.InitLogger()
 	if err := serverboot.SetLogLevel(s.cfg.LogLevel); err != nil {
@@ -287,6 +288,13 @@ func (s *RouterServer) Run(ctx context.Context) error {
 		s.extprocSrv = extproc.NewServer(s.cfg.ExtprocPort, routeDuration, handlers)
 	}
 
+	// Built before the background servers below start, so an unreadable
+	// --extproc-credential-bundle or --extproc-client-ca-file fails startup.
+	extprocOpts, err := s.cfg.extprocServerOptions(ctx)
+	if err != nil {
+		return err
+	}
+
 	s.health = newRouterHealth(s.cfg.HealthInterval, s.clientset, s.apiClient, s.cfg)
 
 	// Bound before the background servers below start, so a bad
@@ -318,7 +326,7 @@ func (s *RouterServer) Run(ctx context.Context) error {
 
 	// Start ExtProc Server. Driven by the drain sequence rather than context
 	// cancel: ext_proc is failClosed, so it must outlive the dataplane's drain.
-	extprocGRPC := s.extprocSrv.NewGRPCServer()
+	extprocGRPC := s.extprocSrv.NewGRPCServer(extprocOpts...)
 
 	// The ext_proc answers name client certificates Envoy fetches here, so when
 	// this server fails ext_proc stops with it and Run returns the error.
@@ -353,6 +361,12 @@ func (s *RouterServer) Run(ctx context.Context) error {
 		// flat pod network, where nothing authenticates the caller. Readiness is
 		// probed via /readyz on the health port, not this one, so a loopback bind
 		// does not break it. An empty address binds every interface.
+		//
+		// A standalone instance has no dataplane in the pod. The loopback
+		// default serves only a gateway in the same pod. A gateway in another
+		// pod needs --extproc-address set to an address it can reach. Either
+		// way the server authenticates each caller with mTLS
+		// (extprocServerOptions).
 		extprocListenAddr := net.JoinHostPort(s.cfg.ExtprocAddr, strconv.Itoa(s.cfg.ExtprocPort))
 		slog.InfoContext(ctx, "Starting ExtProc Server", slog.String("address", extprocListenAddr))
 		lis, err := net.Listen("tcp", extprocListenAddr)
@@ -397,7 +411,7 @@ func (s *RouterServer) Run(ctx context.Context) error {
 			// Written first so the dataplane container's preStop hook (polling
 			// this marker on the shared emptyDir) releases as soon as nothing
 			// client-visible remains; then stop the remaining subsystems.
-			writeDrainMarker(ctx, s.cfg.DrainCompleteFile)
+			writeDrainMarker(ctx, drainCompleteFile)
 			cancelWork()
 		},
 		abandon: abandonDrain,

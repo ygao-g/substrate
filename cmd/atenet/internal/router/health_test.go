@@ -113,22 +113,43 @@ func TestCheckDataplane(t *testing.T) {
 	}
 }
 
-// An egress-only router has no ingress dataplane beside it, so probing the
-// ingress proxy's admin port would report a dependency that is permanently
-// down.
-func TestCheckDataplaneSkippedInEgressMode(t *testing.T) {
-	rh := newRouterHealth(time.Second, nil, nil, routerConfig{Mode: ModeEgress})
-	rh.dataplaneClient = &http.Client{Transport: healthRoundTripFunc(func(*http.Request) (*http.Response, error) {
-		t.Error("checkDataplane dialed the ingress dataplane admin port in egress mode")
-		return nil, errors.New("unexpected request")
-	})}
-
-	healthy, msg := rh.checkDataplane(context.Background())
-	if !healthy {
-		t.Errorf("checkDataplane healthy = false, want true (skipped)")
+func TestCheckDataplaneSkipped(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		cfg  routerConfig
+	}{
+		{
+			// An egress-only router has no ingress dataplane beside it, so
+			// probing the ingress proxy's admin port would report a dependency
+			// that is permanently down.
+			name: "egress mode",
+			cfg:  routerConfig{Mode: ModeEgress},
+		},
+		{
+			// A standalone instance has no dataplane in its pod, so there is
+			// nothing to poll.
+			name: "standalone",
+			cfg:  routerConfig{Mode: ModeIngress, AtenetRouter: string(atenetRouterStandalone)},
+		},
 	}
-	if !strings.Contains(msg, "Skipped") {
-		t.Errorf("checkDataplane message = %q, want it to report the check was skipped", msg)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rh := newRouterHealth(time.Second, nil, nil, tc.cfg)
+			rh.dataplaneClient = &http.Client{Transport: healthRoundTripFunc(func(*http.Request) (*http.Response, error) {
+				t.Error("checkDataplane sent a request, want the check skipped")
+				return nil, errors.New("unexpected request")
+			})}
+
+			healthy, msg := rh.checkDataplane(context.Background())
+			if !healthy {
+				t.Errorf("checkDataplane healthy = false, want true (skipped)")
+			}
+			if !strings.Contains(msg, "Skipped") {
+				t.Errorf("checkDataplane message = %q, want it to report the check was skipped", msg)
+			}
+		})
 	}
 }
 

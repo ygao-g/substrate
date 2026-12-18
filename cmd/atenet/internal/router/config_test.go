@@ -47,7 +47,7 @@ func TestRouterConfigValidate(t *testing.T) {
 		{
 			name:    "unknown router rejected",
 			cfg:     routerConfig{Mode: ModeIngress, AtenetRouter: "blah"},
-			wantErr: "--dataplane must be",
+			wantErr: `--dataplane must be "envoy", "agentgateway" or "standalone"`,
 		},
 		{
 			name:    "negative pprof mutex fraction rejected",
@@ -181,6 +181,69 @@ func TestRouterConfigValidate(t *testing.T) {
 			cfg:     routerConfig{Mode: ModeIngress, ParkedRequest: ingress.ParkedRequestConfig{Max: ingress.DefaultParkedRequestMax}, DrainDelay: -time.Second},
 			wantErr: "--drain-delay must not be negative",
 		},
+		{
+			name: "standalone ingress with a certificate and a client CA is valid",
+			cfg:  routerConfig{Mode: ModeIngress, AtenetRouter: string(atenetRouterStandalone), ExtprocAuth: validExtprocAuthConfig()},
+		},
+		{
+			name:    "standalone egress rejected",
+			cfg:     routerConfig{Mode: ModeEgress, AtenetRouter: string(atenetRouterStandalone), ExtprocAuth: validExtprocAuthConfig()},
+			wantErr: `--dataplane=standalone requires --mode=ingress, got "egress"`,
+		},
+		{
+			// Nothing ties standalone to an address other pods can reach.
+			name: "standalone on the default loopback ext_proc address is valid",
+			cfg:  routerConfig{Mode: ModeIngress, AtenetRouter: string(atenetRouterStandalone), ExtprocAddr: "127.0.0.1", ExtprocAuth: validExtprocAuthConfig()},
+		},
+		{
+			name: "standalone with no allowed SPIFFE ID is valid",
+			cfg: routerConfig{Mode: ModeIngress, AtenetRouter: string(atenetRouterStandalone), ExtprocAuth: extprocAuthConfig{
+				CredentialBundle: "/run/cert.pem", ClientCAFile: "/run/ca.pem",
+			}},
+		},
+		{
+			name: "standalone without a certificate rejected",
+			cfg: routerConfig{Mode: ModeIngress, AtenetRouter: string(atenetRouterStandalone), ExtprocAuth: extprocAuthConfig{
+				ClientCAFile: "/run/ca.pem",
+			}},
+			wantErr: "--extproc-credential-bundle is required",
+		},
+		{
+			name: "standalone without a client CA rejected",
+			cfg: routerConfig{Mode: ModeIngress, AtenetRouter: string(atenetRouterStandalone), ExtprocAuth: extprocAuthConfig{
+				CredentialBundle: "/run/cert.pem",
+			}},
+			wantErr: "--extproc-client-ca-file is required",
+		},
+		{
+			name: "standalone with an allowed ID that is not a SPIFFE ID rejected",
+			cfg: routerConfig{Mode: ModeIngress, AtenetRouter: string(atenetRouterStandalone), ExtprocAuth: extprocAuthConfig{
+				CredentialBundle: "/run/cert.pem", ClientCAFile: "/run/ca.pem", AllowedSPIFFEIDs: []string{"ns/byo-pep/sa/pep"},
+			}},
+			wantErr: `--extproc-allowed-spiffe-ids: "ns/byo-pep/sa/pep" is not a valid SPIFFE ID`,
+		},
+		{
+			name:    "ext_proc certificate on envoy rejected",
+			cfg:     routerConfig{Mode: ModeIngress, AtenetRouter: string(atenetRouterEnvoy), ExtprocAuth: extprocAuthConfig{CredentialBundle: "/run/cert.pem"}},
+			wantErr: "--extproc-credential-bundle only applies",
+		},
+		{
+			name:    "ext_proc client CA on envoy rejected",
+			cfg:     routerConfig{Mode: ModeEgress, AtenetRouter: string(atenetRouterEnvoy), ExtprocAuth: extprocAuthConfig{ClientCAFile: "/run/ca.pem"}},
+			wantErr: "--extproc-client-ca-file only applies",
+		},
+		{
+			name: "ext_proc allowed SPIFFE IDs on envoy rejected",
+			cfg: routerConfig{Mode: ModeIngress, ExtprocAuth: extprocAuthConfig{
+				AllowedSPIFFEIDs: []string{"spiffe://cluster.local/ns/byo-pep/sa/pep"},
+			}},
+			wantErr: "--extproc-allowed-spiffe-ids only applies",
+		},
+		{
+			name:    "ext_proc certificate on agentgateway rejected",
+			cfg:     routerConfig{Mode: ModeIngress, AtenetRouter: string(atenetRouterAgentgateway), ExtprocAuth: extprocAuthConfig{CredentialBundle: "/run/cert.pem"}},
+			wantErr: "--extproc-credential-bundle only applies",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -189,7 +252,10 @@ func TestRouterConfigValidate(t *testing.T) {
 			cfg := tc.cfg
 			cfg.HttpsPort = 8443
 			cfg.EnvoyCertPath = "/run/servicedns.podcert.ate.dev/credential-bundle.pem"
-			cfg.IngressAuth = validIngressAuthConfig()
+			// validate rejects the ingress client settings on a standalone row.
+			if cfg.atenetRouter() != atenetRouterStandalone {
+				cfg.IngressAuth = validIngressAuthConfig()
+			}
 			err := cfg.validate()
 			if tc.wantErr == "" {
 				if err != nil {
@@ -208,6 +274,14 @@ func validIngressAuthConfig() ingressAuthConfig {
 	return ingressAuthConfig{
 		ClientCAFile:     "/run/podidentity.podcert.ate.dev/trust-bundle.pem",
 		AllowedSPIFFEIDs: []string{"spiffe://cluster.local/ns/demo/sa/client"},
+	}
+}
+
+func validExtprocAuthConfig() extprocAuthConfig {
+	return extprocAuthConfig{
+		CredentialBundle: "/run/podidentity.podcert.ate.dev/credential-bundle.pem",
+		ClientCAFile:     "/run/podidentity.podcert.ate.dev/trust-bundle.pem",
+		AllowedSPIFFEIDs: []string{"spiffe://cluster.local/ns/byo-pep/sa/pep"},
 	}
 }
 
@@ -257,6 +331,24 @@ func TestRouterConfigValidateIngressAuth(t *testing.T) {
 				c.EnvoyCertPath = ""
 				c.IngressAuth = ingressAuthConfig{}
 			},
+		},
+		{
+			name: "standalone rejects the client CA",
+			mutate: func(c *routerConfig) {
+				c.AtenetRouter = string(atenetRouterStandalone)
+				c.ExtprocAuth = validExtprocAuthConfig()
+				c.IngressAuth.AllowedSPIFFEIDs = nil
+			},
+			wantErr: "--ingress-client-ca-file only applies with --dataplane=envoy",
+		},
+		{
+			name: "standalone rejects the allowlist",
+			mutate: func(c *routerConfig) {
+				c.AtenetRouter = string(atenetRouterStandalone)
+				c.ExtprocAuth = validExtprocAuthConfig()
+				c.IngressAuth.ClientCAFile = ""
+			},
+			wantErr: "--ingress-allowed-spiffe-ids only applies with --dataplane=envoy",
 		},
 		{
 			name:    "missing serving cert rejected",
