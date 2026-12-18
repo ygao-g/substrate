@@ -5,6 +5,11 @@ Router has several responsibilities:
 * Serves Envoy xDS configuration when `--atenet-dataplane=envoy` (the default).
   With `--atenet-dataplane=agentgateway`, the sidecar uses a static ConfigMap and
   atenet does not start an xDS server.
+* With `--atenet-dataplane=standalone`, serves ext_proc over mTLS to a gateway
+  that runs outside the pod. It starts the ext_proc server, the health and
+  metrics endpoints and the graceful ext_proc drain. It starts no xDS server,
+  no dataplane health check and no dataplane drain. Callers must carry one of
+  `--extproc-allowed-spiffe-ids`.
 * ext_proc server for the dataplane. To make the deployment and debugging easier, we will run this component together
   with the router, but this will be split later into its own component.
   * ext_proc will call into the ATE gRPC API to get the set of relevant backends (specific the worker IP) and
