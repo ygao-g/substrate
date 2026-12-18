@@ -174,6 +174,11 @@ func (s *RouterServer) Run(ctx context.Context) error {
 	// pod drains — dropping it from the Service endpoints — while /healthz
 	// stays 200 for liveness.
 	readiness := &serverboot.Readiness{}
+	// A standalone pod has no dataplane container whose probe gates it, so
+	// /readyz also fails while the ext_proc server cannot load its TLS files.
+	if s.cfg.atenetRouter() == atenetRouterStandalone {
+		readiness.AddCheck("extproc-files", extprocFilesCheck(s.cfg.ExtprocAuth))
+	}
 	go serverboot.StartMetricsServer(ctx, s.cfg.MetricsAddr)
 	go pprofserver.Start(ctx, s.cfg.Pprof)
 	go serverboot.StartHealthServer(ctx, s.cfg.HealthAddr, readiness)
