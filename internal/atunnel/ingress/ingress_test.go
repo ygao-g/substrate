@@ -761,6 +761,11 @@ func TestMutualTLSClientAuthentication(t *testing.T) {
 			cert:    untrustedCA.issue(t, otherID, []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}),
 			wantErr: true,
 		},
+		{
+			name:    "empty list rejects the router",
+			cert:    ca.issue(t, router[0], []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}),
+			wantErr: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

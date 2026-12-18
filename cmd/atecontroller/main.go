@@ -18,10 +18,12 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/go-logr/logr"
 	"github.com/spf13/pflag"
+	"github.com/spiffe/go-spiffe/v2/spiffeid"
 	"go.ate.dev/substrate/api/ateapi/v1"
 	atev1 "go.ate.dev/substrate/api/infra/k8s/ate/v1"
 	"go.ate.dev/substrate/cmd/atecontroller/internal/controllers"
@@ -91,7 +93,9 @@ var (
 		"Metrics exporter set on worker pods, with OTEL_METRICS_EXPORTER's values. Empty keeps the ateworker binary's otlp default. Defaults to the controller's ATE_WORKER_OTEL_METRICS_EXPORTER, not its own OTEL_METRICS_EXPORTER.")
 
 	ateletServiceAccount = pflag.String("atelet-service-account", installdefaults.AteletServiceAccount, "ServiceAccount atelet runs as. It is the service-account segment of the SPIFFE ID each worker's atunnel expects on the credential broker, so it has to match what the deployment actually creates.")
-	routerServiceAccount = pflag.String("router-service-account", installdefaults.RouterServiceAccount, "ServiceAccount atenet-router runs as. It is the service-account segment of the SPIFFE ID each worker's atunnel accepts on actor ingress, so it has to match what the deployment actually creates.")
+	routerServiceAccount = pflag.String("router-service-account", installdefaults.RouterServiceAccount, "ServiceAccount atenet-router runs as. It is the service-account segment of the SPIFFE ID each worker's atunnel accepts on actor ingress, so it has to match what the deployment actually creates. Not used when --atunnel-client-identity is passed.")
+
+	atunnelClientIdentity = pflag.StringSlice(atunnelClientIdentityFlag, nil, "SPIFFE IDs each worker's atunnel admits on actor ingress, in place of the ID that --router-service-account gives. Repeat the flag for each ID; an empty value alone admits no client. A WorkerPool that pins a worker image older than this release cannot read a list or an empty value.")
 
 	ateapiCAFile     = pflag.String("ateapi-ca-file", ateapiauth.DefaultServiceAccountCAFile, "PEM file with CAs trusted to verify the ateapi server cert.")
 	ateapiServerName = pflag.String("ateapi-server-name", "", "SNI / hostname expected on the ateapi server cert. Optional.")
@@ -126,6 +130,10 @@ const (
 
 	// cacheSyncTimeout bounds the startup wait for the worker-sync caches.
 	cacheSyncTimeout = time.Minute
+
+	// atunnelClientIdentityFlag names the flag, for its definition and for
+	// the check that it was passed.
+	atunnelClientIdentityFlag = "atunnel-client-identity"
 )
 
 // logr verbosity V(n) maps to slog level -n, so V(1) stays below Info until
@@ -259,6 +267,11 @@ func main() {
 	}
 
 	systemNamespace := installdefaults.NamespaceFromPodEnv()
+	clientIDs, err := atunnelClientIDs(systemNamespace, *routerServiceAccount, pflag.CommandLine.Changed(atunnelClientIdentityFlag), *atunnelClientIdentity)
+	if err != nil {
+		setupLog.Error(err, "invalid flag", "flag", "--"+atunnelClientIdentityFlag)
+		os.Exit(1)
+	}
 	mgr, err := ctrl.NewManager(k8sConfig, managerOptions(*watchNamespace, systemNamespace, servePull))
 	if err != nil {
 		setupLog.Error(err, "unable to start manager")
@@ -283,7 +296,7 @@ func main() {
 		},
 		SystemNamespace:      systemNamespace,
 		AteletServiceAccount: *ateletServiceAccount,
-		RouterServiceAccount: *routerServiceAccount,
+		AtunnelClientIDs:     clientIDs,
 		DNSEgressPolicy:      *dnsEgressPolicy,
 		PreviewGates:         previewGates.Enabled(),
 		Recorder:             mgr.GetEventRecorder("workerpool-controller"),
@@ -365,6 +378,22 @@ func main() {
 		setupLog.Error(err, "problem running manager")
 		os.Exit(1)
 	}
+}
+
+// atunnelClientIDs returns the SPIFFE IDs each worker's atunnel admits on
+// actor ingress: the ID of routerServiceAccount in namespace, or ids when
+// --atunnel-client-identity is passed. It sorts ids and drops duplicates, so
+// that a new order of the same IDs does not change the worker pod template.
+func atunnelClientIDs(namespace, routerServiceAccount string, passed bool, ids []string) ([]string, error) {
+	if !passed {
+		return []string{installdefaults.SPIFFEID(namespace, routerServiceAccount)}, nil
+	}
+	for _, id := range ids {
+		if _, err := spiffeid.FromString(id); err != nil {
+			return nil, fmt.Errorf("%q is not a SPIFFE ID: %w", id, err)
+		}
+	}
+	return slices.Compact(slices.Sorted(slices.Values(ids))), nil
 }
 
 func loadFlagsFromEnv() error {

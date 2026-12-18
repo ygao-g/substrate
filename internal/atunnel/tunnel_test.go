@@ -417,6 +417,9 @@ func TestStartErrors(t *testing.T) {
 			edit:    func(_ *testing.T, cfg *Config) { cfg.EgressListenAddress = "0.0.0.0" },
 			wantErr: true,
 		},
+		"empty client identity starts": {
+			edit: func(_ *testing.T, cfg *Config) { cfg.ClientIdentity = "" },
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := testConfig(t)
@@ -451,7 +454,7 @@ func TestParseClientIdentity(t *testing.T) {
 		"one ID":          {value: router, want: []string{router}},
 		"two IDs":         {value: router + "," + other, want: []string{router, other}},
 		"empty element":   {value: router + ",", wantErr: true},
-		"empty value":     {wantErr: true},
+		"empty value":     {},
 		"not a SPIFFE ID": {value: router + ",router", wantErr: true},
 	} {
 		t.Run(name, func(t *testing.T) {

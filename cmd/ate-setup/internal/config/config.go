@@ -139,6 +139,10 @@ type Config struct {
 	// next to atenet-router (ATE_INGRESS_ROUTER_EXTRA_SPIFFE_IDS).
 	IngressRouterExtraSPIFFEIDs []string
 
+	// AtunnelClientExtraSPIFFEIDs are the clients each worker admits on actor
+	// ingress next to atenet-router (ATE_ATUNNEL_CLIENT_EXTRA_SPIFFE_IDS).
+	AtunnelClientExtraSPIFFEIDs []string
+
 	// DefaultEgressGatewayAddress is ate-api-server's
 	// --default-egress-gateway-address.
 	DefaultEgressGatewayAddress string
@@ -516,6 +520,10 @@ var kindUnsetVars = []string{
 // --ingress-router-extra-spiffe-ids.
 const ingressRouterExtraSPIFFEIDsEnv = "ATE_INGRESS_ROUTER_EXTRA_SPIFFE_IDS"
 
+// atunnelClientExtraSPIFFEIDsEnv is the variable of
+// --atunnel-client-extra-spiffe-ids.
+const atunnelClientExtraSPIFFEIDsEnv = "ATE_ATUNNEL_CLIENT_EXTRA_SPIFFE_IDS"
+
 // ScriptEnv returns the environment for the shell scripts ate-setup still
 // delegates to (the benchmark and micro-VM helpers).
 //
@@ -607,6 +615,10 @@ func (c *Config) ScriptEnv() []string {
 	delete(merged, ingressRouterExtraSPIFFEIDsEnv)
 	if len(c.IngressRouterExtraSPIFFEIDs) > 0 {
 		merged[ingressRouterExtraSPIFFEIDsEnv] = strings.Join(c.IngressRouterExtraSPIFFEIDs, ",")
+	}
+	delete(merged, atunnelClientExtraSPIFFEIDsEnv)
+	if len(c.AtunnelClientExtraSPIFFEIDs) > 0 {
+		merged[atunnelClientExtraSPIFFEIDsEnv] = strings.Join(c.AtunnelClientExtraSPIFFEIDs, ",")
 	}
 	if c.AdditionalEgressExtprocService != "" {
 		merged["ATE_ADDITIONAL_EGRESS_EXTPROC_SERVICE"] = c.AdditionalEgressExtprocService

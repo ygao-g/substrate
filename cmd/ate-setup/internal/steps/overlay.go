@@ -36,6 +36,7 @@ import (
 	"go.ate.dev/substrate/cmd/ate-setup/internal/images"
 	"go.ate.dev/substrate/cmd/ate-setup/internal/kustomize"
 	"go.ate.dev/substrate/cmd/ate-setup/internal/log"
+	"go.ate.dev/substrate/internal/installdefaults"
 )
 
 const (
@@ -180,6 +181,9 @@ func (e *Env) renderSystemManifests(ctx context.Context) ([]byte, error) {
 		return nil, err
 	}
 	if manifest, err = e.setAgentgatewayIngressAllowedSPIFFEIDs(manifest); err != nil {
+		return nil, err
+	}
+	if manifest, err = e.patchAteControllerAtunnelClientIDs(manifest); err != nil {
 		return nil, err
 	}
 	// Drop a skipped gateway before the image steps below, so that the
@@ -420,6 +424,29 @@ func (e *Env) patchAtenetRouterAllowedSPIFFEIDs(raw []byte) ([]byte, error) {
 	}
 	return appendContainerArgs(raw, "atenet-router", "atenet-router",
 		"--ingress-allowed-spiffe-ids="+strings.Join(e.Cfg.IngressAllowedSPIFFEIDs, ","))
+}
+
+// patchAteControllerAtunnelClientIDs appends one --atunnel-client-identity
+// argument to the ate-controller container for each client that workers admit
+// on actor ingress: atenet-router and then the extra SPIFFE IDs. It appends
+// none for atenet-router alone, which is ate-controller's default, so the
+// worker pod template does not change.
+func (e *Env) patchAteControllerAtunnelClientIDs(raw []byte) ([]byte, error) {
+	// appendContainerArgs patches the Deployment in ate-system, so the router's
+	// ID names that namespace, as ate-controller's default does.
+	ids := gatewayRoleIDs(installdefaults.RouterSPIFFEID(NamespaceAteSystem), e.Cfg.AtunnelClientExtraSPIFFEIDs, e.Cfg.NoAtenetRouter)
+	if len(ids) == 0 {
+		return raw, nil
+	}
+	args := make([]string, len(ids))
+	for i, id := range ids {
+		args[i] = "--atunnel-client-identity=" + id
+	}
+	patched, err := appendContainerArgs(raw, "ate-controller", "ate-controller", args...)
+	if err != nil {
+		return nil, fmt.Errorf("while setting ate-controller's --atunnel-client-identity: %w", err)
+	}
+	return patched, nil
 }
 
 // appendContainerArgs uses a kustomize JSON6902 patch to append args to the
