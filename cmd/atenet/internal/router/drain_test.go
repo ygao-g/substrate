@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -401,5 +402,62 @@ func TestDrainMarkerLifecycle(t *testing.T) {
 	removeStaleDrainMarker(ctx, marker)
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatalf("stale marker not removed: %v", err)
+	}
+}
+
+func TestAtenetRouterDrainer(t *testing.T) {
+	t.Parallel()
+	const adminAddr = "localhost:9901"
+	tests := []struct {
+		name   string
+		router atenetRouter
+		want   bool
+	}{
+		{name: "envoy has a drain hook", router: atenetRouterEnvoy, want: true},
+		{name: "agentgateway has none", router: atenetRouterAgentgateway, want: false},
+		{name: "standalone has none", router: atenetRouterStandalone, want: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := tc.router.drainer(adminAddr)
+			if (got != nil) != tc.want {
+				t.Fatalf("drainer() = %v, want a drainer: %v", got, tc.want)
+			}
+			if !tc.want {
+				return
+			}
+			envoy, ok := got.(*envoyDrainer)
+			if !ok {
+				t.Fatalf("drainer() = %T, want *envoyDrainer", got)
+			}
+			if envoy.adminAddr != adminAddr {
+				t.Errorf("drainer() admin address = %q, want %q", envoy.adminAddr, adminAddr)
+			}
+		})
+	}
+}
+
+func TestAtenetRouterDrainCompleteFile(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		router atenetRouter
+		want   bool // the marker and its directory are created
+	}{
+		{name: "envoy writes the marker", router: atenetRouterEnvoy, want: true},
+		{name: "agentgateway writes the marker", router: atenetRouterAgentgateway, want: true},
+		{name: "standalone writes none", router: atenetRouterStandalone, want: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := filepath.Join(t.TempDir(), "nested")
+			writeDrainMarker(context.Background(), tc.router.drainCompleteFile(filepath.Join(dir, "drain-complete")))
+			_, err := os.Stat(dir)
+			if got := err == nil; got != tc.want {
+				t.Errorf("marker directory created = %v (stat error %v), want %v", got, err, tc.want)
+			}
+		})
 	}
 }

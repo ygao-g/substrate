@@ -5,6 +5,27 @@ Router has several responsibilities:
 * Serves Envoy xDS configuration when `--dataplane=envoy` (the default).
   With `--dataplane=agentgateway`, the sidecar uses a static ConfigMap and
   atenet does not start an xDS server.
+* With `--dataplane=standalone`, serves ingress ext_proc over mTLS to a gateway
+  that runs outside the pod. It starts the ext_proc server, the health and
+  metrics endpoints and the graceful ext_proc drain. It starts no xDS server,
+  no dataplane health check and no dataplane drain, and writes no
+  drain-complete marker. Callers must carry one of
+  `--extproc-allowed-spiffe-ids`.
+  * It requires `--mode=ingress`. The egress handler takes the actor's
+    certificate from a header that the ext_proc caller writes, so atenet
+    does not serve egress to a gateway in another pod.
+  * `/readyz` fails while the credential bundle or the client CA file does
+    not load.
+  * `--extproc-address` defaults to `127.0.0.1`, so the operator must set it
+    to an address the gateway can reach.
+  * atenet sends the gateway no configuration, so the gateway must set the
+    two ext_proc limits that Envoy gets over xDS: a message timeout of at
+    least `--parked-request-budget` plus 5s (10s by default), and a limit on
+    concurrent ext_proc requests of at least `--extproc-max-requests` (by
+    default twice `--parked-request-max`, minimum 1024).
+  * The server closes each connection after about 10 minutes, so the gateway
+    redials and is checked again. A stream that is open then gets the time of
+    `--drain-timeout` to finish.
 * ext_proc server for the dataplane. To make the deployment and debugging easier, we will run this component together
   with the router, but this will be split later into its own component.
   * ext_proc will call into the ATE gRPC API to get the set of relevant backends (specific the worker IP) and
@@ -240,6 +261,8 @@ size per round trip.
 The Envoy ingress router serves only TLS listeners, and every client must
 present a SPIFFE certificate. The agentgateway dataplane does not authenticate
 clients yet.
+A standalone instance has no listener for clients, and rejects both flags
+below.
 
 Configure the CA that is used to validate client certificates with the
 `--ingress-client-ca-file` flag, which points at a PEM file containing root
