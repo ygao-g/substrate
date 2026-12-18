@@ -76,11 +76,11 @@ func (s *Server) Recorder() *QueryRecorder { return s.recorder }
 // NewGRPCServer builds the gRPC server with the ext_proc service registered.
 // The caller owns its lifecycle: Run serves it, and the drain sequence in
 // drain.go stops it — gracefully first so in-flight streams (parked requests
-// above all) finish, forcefully past the drain timeout.
-func (s *Server) NewGRPCServer() *grpc.Server {
-	grpcServer := grpc.NewServer(
-		grpc.StatsHandler(otelgrpc.NewServerHandler()),
-	)
+// above all) finish, forcefully past the drain timeout. opts are added to the
+// server's own options.
+func (s *Server) NewGRPCServer(opts ...grpc.ServerOption) *grpc.Server {
+	opts = append([]grpc.ServerOption{grpc.StatsHandler(otelgrpc.NewServerHandler())}, opts...)
+	grpcServer := grpc.NewServer(opts...)
 	extprocv3.RegisterExternalProcessorServer(grpcServer, s)
 	return grpcServer
 }
