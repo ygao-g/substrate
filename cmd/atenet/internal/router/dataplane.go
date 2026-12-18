@@ -54,6 +54,17 @@ func (r atenetRouter) healthCheck() dataplaneHealthCheck {
 	}
 }
 
+// drainer returns the drain hook of the dataplane, or nil if it has none.
+// Only Envoy offers the router an active drain hook (its admin API);
+// agentgateway manages its own termination, so the shutdown sequence proceeds
+// straight to the ext_proc drain.
+func (r atenetRouter) drainer(envoyAdminAddr string) dataplaneDrainer {
+	if r == atenetRouterEnvoy {
+		return newEnvoyDrainer(envoyAdminAddr)
+	}
+	return nil
+}
+
 func (s *RouterServer) startDataplane(ctx context.Context, g *errgroup.Group, parkCfg ingress.ParkedRequestConfig, traceRootSamplingPercent float64) error {
 	switch s.cfg.atenetRouter() {
 	case atenetRouterEnvoy:
