@@ -89,10 +89,12 @@ func TestExtprocServerCreds(t *testing.T) {
 		name    string
 		allowed []string
 		creds   credentials.TransportCredentials
-		// wantClientErr is a substring of the first RPC's error. Empty means
-		// the stream opens and answers.
-		wantClientErr string
-		// wantReason is a substring of the cause the server reports.
+		// wantReason is a substring of the cause the server reports for the
+		// refused handshake. Empty means the stream opens and answers.
+		//
+		// The client's own message is not checked. TLS 1.3 finishes the
+		// client's handshake before the server reads the certificate, so the
+		// client sees the server's alert or a failed write, whichever is first.
 		wantReason string
 	}{
 		{
@@ -111,39 +113,34 @@ func TestExtprocServerCreds(t *testing.T) {
 			creds:   foreignCA.clientCredsTrusting(t, testForeignPEPID, ca, testExtprocServerID),
 		},
 		{
-			name:          "unlisted ID, trusted CA",
-			allowed:       listed,
-			creds:         ca.clientCreds(t, testUnlistedID, testExtprocServerID),
-			wantClientErr: "tls: bad certificate",
-			wantReason:    "[" + testUnlistedID + "] are not in --extproc-allowed-spiffe-ids",
+			name:       "unlisted ID, trusted CA",
+			allowed:    listed,
+			creds:      ca.clientCreds(t, testUnlistedID, testExtprocServerID),
+			wantReason: "[" + testUnlistedID + "] are not in --extproc-allowed-spiffe-ids",
 		},
 		{
-			name:          "listed ID, untrusted CA",
-			allowed:       listed,
-			creds:         untrustedCA.clientCredsTrusting(t, testPEPID, ca, testExtprocServerID),
-			wantClientErr: "tls: certificate required",
-			wantReason:    "client didn't provide a certificate",
+			name:       "listed ID, untrusted CA",
+			allowed:    listed,
+			creds:      untrustedCA.clientCredsTrusting(t, testPEPID, ca, testExtprocServerID),
+			wantReason: "client didn't provide a certificate",
 		},
 		{
-			name:          "no client certificate",
-			allowed:       listed,
-			creds:         ca.clientCreds(t, "", testExtprocServerID),
-			wantClientErr: "tls: certificate required",
-			wantReason:    "client didn't provide a certificate",
+			name:       "no client certificate",
+			allowed:    listed,
+			creds:      ca.clientCreds(t, "", testExtprocServerID),
+			wantReason: "client didn't provide a certificate",
 		},
 		{
-			name:          "plain text",
-			allowed:       listed,
-			creds:         insecure.NewCredentials(),
-			wantClientErr: "error reading server preface",
-			wantReason:    "first record does not look like a TLS handshake",
+			name:       "plain text",
+			allowed:    listed,
+			creds:      insecure.NewCredentials(),
+			wantReason: "first record does not look like a TLS handshake",
 		},
 		{
-			name:          "empty list, any ID",
-			allowed:       nil,
-			creds:         ca.clientCreds(t, testPEPID, testExtprocServerID),
-			wantClientErr: "tls: bad certificate",
-			wantReason:    "--extproc-allowed-spiffe-ids is empty",
+			name:       "empty list, any ID",
+			allowed:    nil,
+			creds:      ca.clientCreds(t, testPEPID, testExtprocServerID),
+			wantReason: "--extproc-allowed-spiffe-ids is empty",
 		},
 	}
 	for _, tc := range tests {
@@ -153,7 +150,7 @@ func TestExtprocServerCreds(t *testing.T) {
 				CertFile: certFile, ClientCAFile: clientCAFile, AllowedSPIFFEIDs: tc.allowed,
 			})
 			err := callExtproc(t, addr, tc.creds)
-			if tc.wantClientErr == "" {
+			if tc.wantReason == "" {
 				if err != nil {
 					t.Fatalf("ext_proc call = %v, want an answer", err)
 				}
@@ -164,9 +161,10 @@ func TestExtprocServerCreds(t *testing.T) {
 				}
 				return
 			}
-			if status.Code(err) != codes.Unavailable || !strings.Contains(err.Error(), tc.wantClientErr) {
-				t.Errorf("ext_proc call = %v, want code Unavailable and %q", err, tc.wantClientErr)
+			if status.Code(err) != codes.Unavailable {
+				t.Errorf("ext_proc call = %v, want code Unavailable", err)
 			}
+			t.Logf("client error: %v", err)
 			select {
 			case got := <-refusals:
 				if !strings.Contains(got.err.Error(), tc.wantReason) {
