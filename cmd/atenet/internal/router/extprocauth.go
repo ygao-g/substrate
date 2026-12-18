@@ -23,8 +23,10 @@ import (
 	"log/slog"
 	"net"
 	"slices"
+	"syscall"
 	"time"
 
+	"golang.org/x/time/rate"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/keepalive"
@@ -33,14 +35,16 @@ import (
 )
 
 // extprocServerOptions returns the gRPC server options of the ext_proc server.
-// A standalone instance serves mTLS and logs each caller it refuses. Any other
-// dataplane dials ext_proc in plaintext over loopback, and gets no option.
+// A standalone instance serves mTLS, ages its connections out and logs the
+// callers it refuses, at a limited rate. Any other dataplane dials ext_proc in plaintext over loopback,
+// and gets no option.
 func (c routerConfig) extprocServerOptions(ctx context.Context) ([]grpc.ServerOption, error) {
 	if c.atenetRouter() != atenetRouterStandalone {
 		return nil, nil
 	}
+	refusals := newRefusalLogger(slog.Default(), extprocRefusalLogInterval)
 	creds, err := newExtprocServerCreds(c.ExtprocAuth, func(peer net.Addr, err error) {
-		slog.WarnContext(ctx, "Refused ext_proc caller", slog.String("peer", peer.String()), slog.Any("err", err))
+		refusals.refused(ctx, peer, err)
 	})
 	if err != nil {
 		return nil, err
@@ -98,12 +102,18 @@ func newExtprocServerCreds(cfg extprocAuthConfig, refused func(peer net.Addr, er
 		GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
 			pool, err := loadPool()
 			if err != nil {
-				return nil, err
+				return nil, &extprocFileError{err: fmt.Errorf("loading --extproc-client-ca-file: %w", err)}
 			}
 			return &tls.Config{
-				MinVersion:       tls.VersionTLS13,
-				NextProtos:       []string{"h2"},
-				GetCertificate:   serverCert,
+				MinVersion: tls.VersionTLS13,
+				NextProtos: []string{"h2"},
+				GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+					cert, err := serverCert(hello)
+					if err != nil {
+						return nil, &extprocFileError{err: fmt.Errorf("loading --extproc-credential-bundle: %w", err)}
+					}
+					return cert, nil
+				},
 				ClientAuth:       tls.RequireAndVerifyClientCert,
 				ClientCAs:        pool,
 				VerifyConnection: verify,
@@ -142,13 +152,65 @@ type reportingCreds struct {
 
 func (c *reportingCreds) ServerHandshake(conn net.Conn) (net.Conn, credentials.AuthInfo, error) {
 	tlsConn, authInfo, err := c.TransportCredentials.ServerHandshake(conn)
-	// A peer that connects and closes, such as a TCP probe, is not a caller.
-	if err != nil && !errors.Is(err, io.EOF) {
+	if err != nil && !peerLeft(err) {
 		c.refused(conn.RemoteAddr(), err)
 	}
 	return tlsConn, authInfo, err
 }
 
+// peerLeft reports whether a handshake failed because the peer closed or
+// reset the connection. Such a peer, a TCP probe for example, is not a caller.
+func peerLeft(err error) bool {
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET)
+}
+
 func (c *reportingCreds) Clone() credentials.TransportCredentials {
 	return &reportingCreds{TransportCredentials: c.TransportCredentials.Clone(), refused: c.refused}
+}
+
+// extprocFileError is a handshake failure that the server causes: it could not
+// load its credential bundle or its client CA file.
+type extprocFileError struct {
+	err error
+}
+
+func (e *extprocFileError) Error() string { return e.err.Error() }
+
+func (e *extprocFileError) Unwrap() error { return e.err }
+
+// extprocRefusalLogInterval is the least time between two log lines of one
+// kind about refused ext_proc handshakes.
+const extprocRefusalLogInterval = time.Second
+
+// refusalLogger logs the handshakes that a standalone ext_proc server refuses.
+// A refused peer is not authenticated, so any pod that reaches the port could
+// set the log rate. Each of the two lines is written once per interval at
+// most.
+type refusalLogger struct {
+	logger  *slog.Logger
+	callers rate.Sometimes
+	// files has a limit of its own, so that refused callers cannot hide a
+	// fault of the server.
+	files rate.Sometimes
+}
+
+func newRefusalLogger(logger *slog.Logger, interval time.Duration) *refusalLogger {
+	return &refusalLogger{
+		logger:  logger,
+		callers: rate.Sometimes{Interval: interval},
+		files:   rate.Sometimes{Interval: interval},
+	}
+}
+
+func (l *refusalLogger) refused(ctx context.Context, peer net.Addr, err error) {
+	var fileErr *extprocFileError
+	if errors.As(err, &fileErr) {
+		l.files.Do(func() {
+			l.logger.ErrorContext(ctx, "Failed to load ext_proc TLS files, so the server refuses every caller", slog.Any("err", err))
+		})
+		return
+	}
+	l.callers.Do(func() {
+		l.logger.WarnContext(ctx, "Refused ext_proc caller", slog.String("peer", peer.String()), slog.Any("err", err))
+	})
 }
