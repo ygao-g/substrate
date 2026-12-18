@@ -254,8 +254,8 @@ func TestExtprocServerOptions(t *testing.T) {
 			t.Parallel()
 			opts, err := tc.cfg.extprocServerOptions(context.Background())
 			if tc.wantErr == "" {
-				if err != nil || len(opts) != 1 {
-					t.Fatalf("extprocServerOptions() = %d options, %v, want 1 option", len(opts), err)
+				if err != nil || len(opts) != 2 {
+					t.Fatalf("extprocServerOptions() = %d options, %v, want the credentials and the connection age", len(opts), err)
 				}
 				return
 			}
