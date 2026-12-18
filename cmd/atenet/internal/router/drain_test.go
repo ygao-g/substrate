@@ -403,3 +403,35 @@ func TestDrainMarkerLifecycle(t *testing.T) {
 		t.Fatalf("stale marker not removed: %v", err)
 	}
 }
+
+func TestAtenetRouterDrainer(t *testing.T) {
+	t.Parallel()
+	const adminAddr = "localhost:9901"
+	tests := []struct {
+		name   string
+		router atenetRouter
+		want   bool
+	}{
+		{name: "envoy has a drain hook", router: atenetRouterEnvoy, want: true},
+		{name: "agentgateway has none", router: atenetRouterAgentgateway, want: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := tc.router.drainer(adminAddr)
+			if (got != nil) != tc.want {
+				t.Fatalf("drainer() = %v, want a drainer: %v", got, tc.want)
+			}
+			if !tc.want {
+				return
+			}
+			envoy, ok := got.(*envoyDrainer)
+			if !ok {
+				t.Fatalf("drainer() = %T, want *envoyDrainer", got)
+			}
+			if envoy.adminAddr != adminAddr {
+				t.Errorf("drainer() admin address = %q, want %q", envoy.adminAddr, adminAddr)
+			}
+		})
+	}
+}
