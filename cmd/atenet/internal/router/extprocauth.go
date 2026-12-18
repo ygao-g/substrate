@@ -23,9 +23,11 @@ import (
 	"log/slog"
 	"net"
 	"slices"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/keepalive"
 
 	"go.ate.dev/substrate/internal/credbundle"
 )
@@ -50,7 +52,26 @@ func (c routerConfig) extprocServerOptions(ctx context.Context) ([]grpc.ServerOp
 			slog.String("client_ca_file", c.ExtprocAuth.ClientCAFile),
 			slog.Any("allowed_spiffe_ids", c.ExtprocAuth.AllowedSPIFFEIDs))
 	}
-	return []grpc.ServerOption{grpc.Creds(creds)}, nil
+	return append([]grpc.ServerOption{grpc.Creds(creds)}, c.extprocKeepaliveOptions(extprocMaxConnectionAge)...), nil
+}
+
+// extprocMaxConnectionAge is how long a standalone ext_proc server keeps a
+// connection before it tells the caller to redial.
+const extprocMaxConnectionAge = 10 * time.Minute
+
+// extprocKeepaliveOptions returns the option that ages out the connections of
+// a standalone ext_proc server, and none for any other dataplane. The server
+// checks a caller only in the TLS handshake, so the redial is what applies a
+// removed client CA or an expired certificate to a connected caller. Streams
+// open at maxAge get the drain timeout to finish, as they do at shutdown.
+func (c routerConfig) extprocKeepaliveOptions(maxAge time.Duration) []grpc.ServerOption {
+	if c.atenetRouter() != atenetRouterStandalone {
+		return nil
+	}
+	return []grpc.ServerOption{grpc.KeepaliveParams(keepalive.ServerParameters{
+		MaxConnectionAge:      maxAge,
+		MaxConnectionAgeGrace: c.drainTimeout(c.ParkedRequest.Normalized()),
+	})}
 }
 
 // newExtprocServerCreds builds the mTLS credentials of a standalone ext_proc
