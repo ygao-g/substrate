@@ -287,6 +287,13 @@ func (s *RouterServer) Run(ctx context.Context) error {
 		s.extprocSrv = extproc.NewServer(s.cfg.ExtprocPort, routeDuration, handlers)
 	}
 
+	// Built before the background servers below start, so an unreadable
+	// --extproc-cert-file or --extproc-client-ca-file fails startup.
+	extprocOpts, err := s.cfg.extprocServerOptions(ctx)
+	if err != nil {
+		return err
+	}
+
 	s.health = newRouterHealth(s.cfg.HealthInterval, s.clientset, s.apiClient, s.cfg)
 
 	// Bound before the background servers below start, so a bad
@@ -318,7 +325,7 @@ func (s *RouterServer) Run(ctx context.Context) error {
 
 	// Start ExtProc Server. Driven by the drain sequence rather than context
 	// cancel: ext_proc is failClosed, so it must outlive the dataplane's drain.
-	extprocGRPC := s.extprocSrv.NewGRPCServer()
+	extprocGRPC := s.extprocSrv.NewGRPCServer(extprocOpts...)
 
 	// The ext_proc answers name client certificates Envoy fetches here, so when
 	// this server fails ext_proc stops with it and Run returns the error.
@@ -353,6 +360,10 @@ func (s *RouterServer) Run(ctx context.Context) error {
 		// flat pod network, where nothing authenticates the caller. Readiness is
 		// probed via /readyz on the health port, not this one, so a loopback bind
 		// does not break it. An empty address binds every interface.
+		//
+		// A standalone instance has no dataplane in the pod. Its gateway dials
+		// from another pod, so the address is not loopback, and the server
+		// authenticates each caller with mTLS (extprocServerOptions).
 		extprocListenAddr := net.JoinHostPort(s.cfg.ExtprocAddr, strconv.Itoa(s.cfg.ExtprocPort))
 		slog.InfoContext(ctx, "Starting ExtProc Server", slog.String("address", extprocListenAddr))
 		lis, err := net.Listen("tcp", extprocListenAddr)

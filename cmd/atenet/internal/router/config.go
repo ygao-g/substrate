@@ -31,13 +31,18 @@ type atenetRouter string
 const (
 	atenetRouterEnvoy        atenetRouter = "envoy"
 	atenetRouterAgentgateway atenetRouter = "agentgateway"
+	// atenetRouterStandalone has no dataplane in the pod: the instance serves
+	// ext_proc over mTLS to a gateway that runs elsewhere, and runs no xDS
+	// server, dataplane health check or dataplane drain.
+	atenetRouterStandalone atenetRouter = "standalone"
 )
 
 // Mode selects which ext_proc directions an atenet instance serves. One binary
 // implements both, as two handlers behind the same ext_proc mux, but a
 // deployment usually fronts one dataplane proxy and only needs the matching
 // direction: ingress and egress scale independently, so they run as separate
-// Deployments (atenet-router and atenet-egress).
+// Deployments (atenet-router and atenet-egress). A standalone instance fronts
+// a gateway outside its pod and serves one direction the same way.
 //
 // The mode is a floor on what an instance will answer, not just a hint. The mux
 // refuses a direction it has no handler for rather than falling back to the
@@ -50,7 +55,8 @@ const (
 	// ModeIngress serves actor-addressed traffic arriving at the ingress
 	// gateway, and runs the ingress control plane — the xDS server — that
 	// configures its dataplane. Only the Envoy dataplane takes configuration
-	// from it; agentgateway is statically configured.
+	// from it; agentgateway is statically configured, and a standalone
+	// instance has no dataplane.
 	ModeIngress Mode = "ingress"
 	// ModeEgress serves actor CONNECTs leaving through the egress gateway.
 	// Nothing else runs: the egress gateway is statically configured, so there
@@ -80,6 +86,21 @@ type ingressAuthConfig struct {
 	//
 	// Entries are complete SPIFFE IDs, like
 	// `spiffe://mytrustdomain.com/foo/bar/baz`.
+	AllowedSPIFFEIDs []string
+}
+
+// extprocAuthConfig holds the mTLS settings of a standalone instance's
+// ext_proc server. Every caller must present a certificate that chains to
+// ClientCAFile and carries one of AllowedSPIFFEIDs as a URI SAN.
+type extprocAuthConfig struct {
+	// CertFile is the credential bundle (key and certificate chain in one
+	// PEM file) the ext_proc server presents.
+	CertFile string
+	// ClientCAFile is the PEM bundle of CAs allowed to sign caller
+	// certificates.
+	ClientCAFile string
+	// AllowedSPIFFEIDs is the exact set of SPIFFE IDs allowed to call
+	// ext_proc. When it is empty, the server admits no caller.
 	AllowedSPIFFEIDs []string
 }
 
@@ -220,6 +241,10 @@ type routerConfig struct {
 	// IngressAuth configures client authentication on the ingress listeners.
 	IngressAuth ingressAuthConfig
 
+	// ExtprocAuth configures mTLS on the ext_proc server. It only applies to
+	// a standalone instance, which requires it.
+	ExtprocAuth extprocAuthConfig
+
 	// RouteTimeout is Envoy's end-to-end timeout on the workload route: the
 	// ceiling on one request from the ingress listener to the actor's response.
 	// It bounds the actor's own handling time, not the resume that precedes it
@@ -306,9 +331,9 @@ func (c routerConfig) drainTimeout(parkCfg ingress.ParkedRequestConfig) time.Dur
 // rather than merely differ.
 func (c routerConfig) validate() error {
 	switch c.atenetRouter() {
-	case atenetRouterEnvoy, atenetRouterAgentgateway:
+	case atenetRouterEnvoy, atenetRouterAgentgateway, atenetRouterStandalone:
 	default:
-		return fmt.Errorf("--atenet-dataplane must be %q or %q, got %q", atenetRouterEnvoy, atenetRouterAgentgateway, c.AtenetRouter)
+		return fmt.Errorf("--atenet-dataplane must be %q, %q or %q, got %q", atenetRouterEnvoy, atenetRouterAgentgateway, atenetRouterStandalone, c.AtenetRouter)
 	}
 	switch c.Mode {
 	case ModeIngress, ModeEgress:
@@ -319,6 +344,9 @@ func (c routerConfig) validate() error {
 		return err
 	}
 	if err := c.validateIngressAuth(); err != nil {
+		return err
+	}
+	if err := c.validateExtprocAuth(); err != nil {
 		return err
 	}
 	if err := c.CredentialProvider.validate(); err != nil {
@@ -378,6 +406,35 @@ func (c routerConfig) validateIngressAuth() error {
 	for _, id := range c.IngressAuth.AllowedSPIFFEIDs {
 		if _, err := spiffeid.FromString(id); err != nil {
 			return fmt.Errorf("--ingress-allowed-spiffe-ids: %q is not a valid SPIFFE ID: %w", id, err)
+		}
+	}
+	return nil
+}
+
+// validateExtprocAuth rejects a standalone instance whose callers cannot be
+// authenticated, and the ext_proc mTLS flags on an instance whose dataplane
+// dials ext_proc in plaintext over loopback.
+func (c routerConfig) validateExtprocAuth() error {
+	if c.atenetRouter() != atenetRouterStandalone {
+		switch {
+		case c.ExtprocAuth.CertFile != "":
+			return fmt.Errorf("--extproc-cert-file only applies with --atenet-dataplane=%s", atenetRouterStandalone)
+		case c.ExtprocAuth.ClientCAFile != "":
+			return fmt.Errorf("--extproc-client-ca-file only applies with --atenet-dataplane=%s", atenetRouterStandalone)
+		case len(c.ExtprocAuth.AllowedSPIFFEIDs) > 0:
+			return fmt.Errorf("--extproc-allowed-spiffe-ids only applies with --atenet-dataplane=%s", atenetRouterStandalone)
+		}
+		return nil
+	}
+	if c.ExtprocAuth.CertFile == "" {
+		return fmt.Errorf("--extproc-cert-file is required with --atenet-dataplane=%s: the ext_proc server is reachable from other pods and only serves mTLS", atenetRouterStandalone)
+	}
+	if c.ExtprocAuth.ClientCAFile == "" {
+		return fmt.Errorf("--extproc-client-ca-file is required with --atenet-dataplane=%s", atenetRouterStandalone)
+	}
+	for _, id := range c.ExtprocAuth.AllowedSPIFFEIDs {
+		if _, err := spiffeid.FromString(id); err != nil {
+			return fmt.Errorf("--extproc-allowed-spiffe-ids: %q is not a valid SPIFFE ID: %w", id, err)
 		}
 	}
 	return nil

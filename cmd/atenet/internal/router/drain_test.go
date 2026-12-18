@@ -414,6 +414,7 @@ func TestAtenetRouterDrainer(t *testing.T) {
 	}{
 		{name: "envoy has a drain hook", router: atenetRouterEnvoy, want: true},
 		{name: "agentgateway has none", router: atenetRouterAgentgateway, want: false},
+		{name: "standalone has none", router: atenetRouterStandalone, want: false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

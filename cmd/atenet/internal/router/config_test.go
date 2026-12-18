@@ -181,6 +181,73 @@ func TestRouterConfigValidate(t *testing.T) {
 			cfg:     routerConfig{Mode: ModeIngress, ParkedRequest: ingress.ParkedRequestConfig{Max: ingress.DefaultParkedRequestMax}, DrainDelay: -time.Second},
 			wantErr: "--drain-delay must not be negative",
 		},
+		{
+			name:    "unknown router names the three dataplanes",
+			cfg:     routerConfig{Mode: ModeIngress, AtenetRouter: "blah"},
+			wantErr: `--atenet-dataplane must be "envoy", "agentgateway" or "standalone"`,
+		},
+		{
+			name: "standalone ingress with a certificate and a client CA is valid",
+			cfg:  routerConfig{Mode: ModeIngress, AtenetRouter: string(atenetRouterStandalone), ExtprocAuth: validExtprocAuthConfig()},
+		},
+		{
+			name: "standalone egress with a certificate and a client CA is valid",
+			cfg:  routerConfig{Mode: ModeEgress, AtenetRouter: string(atenetRouterStandalone), ExtprocAuth: validExtprocAuthConfig()},
+		},
+		{
+			// Nothing ties standalone to an address other pods can reach.
+			name: "standalone on the default loopback ext_proc address is valid",
+			cfg:  routerConfig{Mode: ModeIngress, AtenetRouter: string(atenetRouterStandalone), ExtprocAddr: "127.0.0.1", ExtprocAuth: validExtprocAuthConfig()},
+		},
+		{
+			name: "standalone with no allowed SPIFFE ID is valid",
+			cfg: routerConfig{Mode: ModeIngress, AtenetRouter: string(atenetRouterStandalone), ExtprocAuth: extprocAuthConfig{
+				CertFile: "/run/cert.pem", ClientCAFile: "/run/ca.pem",
+			}},
+		},
+		{
+			name: "standalone without a certificate rejected",
+			cfg: routerConfig{Mode: ModeIngress, AtenetRouter: string(atenetRouterStandalone), ExtprocAuth: extprocAuthConfig{
+				ClientCAFile: "/run/ca.pem",
+			}},
+			wantErr: "--extproc-cert-file is required",
+		},
+		{
+			name: "standalone without a client CA rejected",
+			cfg: routerConfig{Mode: ModeEgress, AtenetRouter: string(atenetRouterStandalone), ExtprocAuth: extprocAuthConfig{
+				CertFile: "/run/cert.pem",
+			}},
+			wantErr: "--extproc-client-ca-file is required",
+		},
+		{
+			name: "standalone with an allowed ID that is not a SPIFFE ID rejected",
+			cfg: routerConfig{Mode: ModeIngress, AtenetRouter: string(atenetRouterStandalone), ExtprocAuth: extprocAuthConfig{
+				CertFile: "/run/cert.pem", ClientCAFile: "/run/ca.pem", AllowedSPIFFEIDs: []string{"ns/byo-pep/sa/pep"},
+			}},
+			wantErr: `--extproc-allowed-spiffe-ids: "ns/byo-pep/sa/pep" is not a valid SPIFFE ID`,
+		},
+		{
+			name:    "ext_proc certificate on envoy rejected",
+			cfg:     routerConfig{Mode: ModeIngress, AtenetRouter: string(atenetRouterEnvoy), ExtprocAuth: extprocAuthConfig{CertFile: "/run/cert.pem"}},
+			wantErr: "--extproc-cert-file only applies",
+		},
+		{
+			name:    "ext_proc client CA on envoy rejected",
+			cfg:     routerConfig{Mode: ModeEgress, AtenetRouter: string(atenetRouterEnvoy), ExtprocAuth: extprocAuthConfig{ClientCAFile: "/run/ca.pem"}},
+			wantErr: "--extproc-client-ca-file only applies",
+		},
+		{
+			name: "ext_proc allowed SPIFFE IDs on envoy rejected",
+			cfg: routerConfig{Mode: ModeIngress, ExtprocAuth: extprocAuthConfig{
+				AllowedSPIFFEIDs: []string{"spiffe://cluster.local/ns/byo-pep/sa/pep"},
+			}},
+			wantErr: "--extproc-allowed-spiffe-ids only applies",
+		},
+		{
+			name:    "ext_proc certificate on agentgateway rejected",
+			cfg:     routerConfig{Mode: ModeIngress, AtenetRouter: string(atenetRouterAgentgateway), ExtprocAuth: extprocAuthConfig{CertFile: "/run/cert.pem"}},
+			wantErr: "--extproc-cert-file only applies",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -208,6 +275,14 @@ func validIngressAuthConfig() ingressAuthConfig {
 	return ingressAuthConfig{
 		ClientCAFile:     "/run/podidentity.podcert.ate.dev/trust-bundle.pem",
 		AllowedSPIFFEIDs: []string{"spiffe://cluster.local/ns/demo/sa/client"},
+	}
+}
+
+func validExtprocAuthConfig() extprocAuthConfig {
+	return extprocAuthConfig{
+		CertFile:         "/run/podidentity.podcert.ate.dev/credential-bundle.pem",
+		ClientCAFile:     "/run/podidentity.podcert.ate.dev/trust-bundle.pem",
+		AllowedSPIFFEIDs: []string{"spiffe://cluster.local/ns/byo-pep/sa/pep"},
 	}
 }
 
