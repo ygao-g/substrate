@@ -21,6 +21,9 @@ Router has several responsibilities:
     least `--parked-request-budget` plus 5s (10s by default), and a limit on
     concurrent ext_proc requests of at least `--extproc-max-requests` (by
     default twice `--parked-request-max`, minimum 1024).
+  * The server closes each connection after about 10 minutes, so the gateway
+    redials and is checked again. A stream that is open then gets the time of
+    `--drain-timeout` to finish.
 * ext_proc server for the dataplane. To make the deployment and debugging easier, we will run this component together
   with the router, but this will be split later into its own component.
   * ext_proc will call into the ATE gRPC API to get the set of relevant backends (specific the worker IP) and
