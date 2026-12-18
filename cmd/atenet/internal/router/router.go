@@ -385,18 +385,11 @@ func (s *RouterServer) Run(ctx context.Context) error {
 		})
 	}
 
-	// Only the Envoy dataplane offers the router an active drain hook (its
-	// admin API); agentgateway manages its own termination, so no drainer is
-	// wired and the sequence proceeds straight to the ext_proc drain.
-	var dataplane dataplaneDrainer
-	if s.cfg.atenetRouter() == atenetRouterEnvoy {
-		dataplane = newEnvoyDrainer(s.cfg.EnvoyAdminAddr)
-	}
 	abandonDrain := make(chan struct{})
 	drainDone := drainOnShutdown(shutdownCtx, drainParams{
 		readiness:       readiness,
 		delay:           s.cfg.DrainDelay,
-		dataplane:       dataplane,
+		dataplane:       s.cfg.atenetRouter().drainer(s.cfg.EnvoyAdminAddr),
 		dataplaneWindow: drainRouteBudget + drainTimeoutMargin,
 		extproc:         extprocGRPC,
 		timeout:         s.cfg.drainTimeout(parkCfg),
