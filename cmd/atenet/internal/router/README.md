@@ -14,6 +14,8 @@ Router has several responsibilities:
   * It requires `--mode=ingress`. The egress handler takes the actor's
     certificate from a header that the ext_proc caller writes, so atenet
     does not serve egress to a gateway in another pod.
+  * `/readyz` fails while the credential bundle or the client CA file does
+    not load.
   * `--extproc-address` defaults to `127.0.0.1`, so the operator must set it
     to an address the gateway can reach.
   * atenet sends the gateway no configuration, so the gateway must set the

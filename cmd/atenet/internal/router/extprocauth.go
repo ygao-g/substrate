@@ -123,6 +123,23 @@ func newExtprocServerCreds(cfg extprocAuthConfig, refused func(peer net.Addr, er
 	return &reportingCreds{TransportCredentials: credentials.NewTLS(tlsCfg), refused: refused}, nil
 }
 
+// extprocFilesCheck returns a readiness check that fails while the credential
+// bundle or the client CA file of the ext_proc server does not load. The
+// server refuses every caller then.
+func extprocFilesCheck(cfg extprocAuthConfig) func(context.Context) error {
+	serverCert := credbundle.Loader(cfg.CredentialBundle)
+	loadPool := credbundle.PoolLoader(cfg.ClientCAFile)
+	return func(context.Context) error {
+		if _, err := serverCert(nil); err != nil {
+			return fmt.Errorf("loading --extproc-credential-bundle: %w", err)
+		}
+		if _, err := loadPool(); err != nil {
+			return fmt.Errorf("loading --extproc-client-ca-file: %w", err)
+		}
+		return nil
+	}
+}
+
 // verifyExtprocCaller returns a TLS VerifyConnection callback that accepts a
 // caller only when its certificate carries one of allowed as a URI SAN.
 func verifyExtprocCaller(allowed []string) func(tls.ConnectionState) error {
