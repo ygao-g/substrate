@@ -19,6 +19,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
+	"os"
 	"strconv"
 	"testing"
 	"time"
@@ -55,6 +57,15 @@ func TestRunStandaloneServesExtprocOverMTLS(t *testing.T) {
 		t.Fatalf("releasing the free port: %v", err)
 	}
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	// The same for the health port, which serves /readyz.
+	healthLis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("finding a free health port: %v", err)
+	}
+	healthAddr := healthLis.Addr().String()
+	if err := healthLis.Close(); err != nil {
+		t.Fatalf("releasing the free health port: %v", err)
+	}
 
 	ca := newTestCA(t, "podidentity")
 	dir := t.TempDir()
@@ -70,7 +81,7 @@ func TestRunStandaloneServesExtprocOverMTLS(t *testing.T) {
 			AllowedSPIFFEIDs: []string{testPEPID},
 		},
 		MetricsAddr:   "127.0.0.1:0",
-		HealthAddr:    "127.0.0.1:0",
+		HealthAddr:    healthAddr,
 		ParkedRequest: ingress.DefaultParkedRequestConfig(),
 		Auth: authConfig{
 			AteapiCAFile:         ateapiCAFile,
@@ -145,4 +156,39 @@ func TestRunStandaloneServesExtprocOverMTLS(t *testing.T) {
 			}
 		})
 	}
+
+	// /readyz follows the TLS files of the ext_proc server.
+	readyz := "http://" + healthAddr + "/readyz"
+	if err := waitForStatus(ctx, readyz, http.StatusOK); err != nil {
+		t.Fatalf("/readyz with both files: %v", err)
+	}
+	if err := os.Remove(cfg.ExtprocAuth.ClientCAFile); err != nil {
+		t.Fatalf("removing the client CA file: %v", err)
+	}
+	if err := waitForStatus(ctx, readyz, http.StatusServiceUnavailable); err != nil {
+		t.Fatalf("/readyz without the client CA file: %v", err)
+	}
+}
+
+// waitForStatus polls url until it answers with the status want.
+func waitForStatus(ctx context.Context, url string, want int) error {
+	var last string
+	err := wait.PollUntilContextTimeout(ctx, 10*time.Millisecond, 30*time.Second, true, func(ctx context.Context) (bool, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			return false, fmt.Errorf("building the request: %w", err)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			last = err.Error()
+			return false, nil
+		}
+		defer resp.Body.Close()
+		last = resp.Status
+		return resp.StatusCode == want, nil
+	})
+	if err != nil {
+		return fmt.Errorf("last answer %q: %w", last, err)
+	}
+	return nil
 }
