@@ -35,15 +35,19 @@ concurrency:
 jobs:
   skipped-gateway:
     if: github.event_name != 'schedule' || github.repository == 'agent-substrate/substrate'
-    name: Skipped gateway e2e (${{ matrix.gateway }})
+    name: Skipped gateway e2e (${{ matrix.gateway }}, ${{ matrix.install }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         gateway: [atenet-egress, atenet-router]
+        # existing: the cluster has both gateways first, so the install
+        # without one deletes that gateway.
+        install: [new, existing]
     env:
       E2E_SKIPPED_GATEWAY: ${{ matrix.gateway }}
+      E2E_SKIPPED_GATEWAY_REMOVED: ${{ matrix.install == 'existing' }}
       ARTIFACTS: ${{ github.workspace }}/_artifacts
     steps:
     - name: Checkout
@@ -65,11 +69,14 @@ jobs:
         restore-keys: e2e-go-${{ runner.os }}-
     - name: Create cluster
       run: hack/create-kind-cluster.sh
+    - name: Install with both gateways
+      if: matrix.install == 'existing'
+      run: .github/scripts/skipped-gateways-e2e/install.sh none
     - name: Install without ${{ matrix.gateway }}
       run: .github/scripts/skipped-gateways-e2e/install.sh ${{ matrix.gateway }}
     - name: Run the suite
       env:
-        E2E_JUNIT_FILE: ${{ github.workspace }}/_artifacts/e2e-skipped-${{ matrix.gateway }}.xml
+        E2E_JUNIT_FILE: ${{ github.workspace }}/_artifacts/e2e-skipped-${{ matrix.gateway }}-${{ matrix.install }}.xml
       # The install enables no preview gates, and CI has to say so.
       run: hack/run-e2e-kind.sh ./internal/e2e/skippedgateways -args --no-color --preview=""
     - name: Require the suite to have run tests
@@ -82,7 +89,7 @@ jobs:
       if: always()
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
       with:
-        name: test-results-skipped-gateways-e2e-${{ matrix.gateway }}
+        name: test-results-skipped-gateways-e2e-${{ matrix.gateway }}-${{ matrix.install }}
         path: ${{ env.ARTIFACTS }}
         if-no-files-found: error
     - name: Dump diagnostics on failure

@@ -19,13 +19,15 @@
 //
 // The suite expects the install of
 // .github/scripts/skipped-gateways-e2e/install.sh. It fails on an install with
-// both gateways, so it lives outside internal/e2e/suites. It also fails on a
-// cluster that had the gateway before: ate-setup keeps the gateway's
-// NetworkPolicy when it deletes the gateway. From this checkout, on a new kind
-// cluster:
+// both gateways, so it lives outside internal/e2e/suites. From this checkout,
+// on a new kind cluster:
 //
 //	.github/scripts/skipped-gateways-e2e/install.sh atenet-egress
 //	E2E_SKIPPED_GATEWAY=atenet-egress hack/run-e2e-kind.sh ./internal/e2e/skippedgateways
+//
+// With E2E_SKIPPED_GATEWAY_REMOVED=true the suite expects that install.sh none
+// ran on the cluster first. It then expects the objects that ate-setup keeps
+// when it deletes the gateway.
 package skippedgateways
 
 import (
@@ -43,6 +45,8 @@ import (
 
 const skippedGatewayEnv = "E2E_SKIPPED_GATEWAY"
 
+const removedGatewayEnv = "E2E_SKIPPED_GATEWAY_REMOVED"
+
 // gateway is what the suite expects of an install without one gateway.
 type gateway struct {
 	name string
@@ -53,6 +57,10 @@ type gateway struct {
 	// them. They are in the system namespace.
 	skippedObjects []string
 	flags          []apiServerFlag
+	// keptObjects are the objects of skippedFiles and skippedObjects, in that
+	// order, that ate-setup keeps when it deletes the gateway from an existing
+	// install, as kubectl prints them.
+	keptObjects []string
 }
 
 // apiServerFlag is an ate-api-server flag, with the arguments that pass it in
@@ -84,6 +92,14 @@ var gateways = []gateway{{
 		// Omitted: the Deployment does not pass this flag.
 		{name: "--default-egress-gateway-address"},
 	},
+	keptObjects: []string{
+		// The ConfigMap holds the operator's atespace allow-list.
+		"configmap/k8s-credential-provider-namespace-policy",
+		// deploy atenet does not apply this NetworkPolicy, so a gateway that
+		// it installs again needs it.
+		"networkpolicy.networking.k8s.io/atenet-egress",
+		"secret/egress-mitm-ca-pool",
+	},
 }, {
 	name:           "atenet-router",
 	skippedFiles:   []string{"manifests/ate-install/atenet-router.yaml"},
@@ -91,6 +107,7 @@ var gateways = []gateway{{
 	flags: []apiServerFlag{
 		{name: "--ingress-router-spiffe-id", want: []string{"--ingress-router-spiffe-id="}},
 	},
+	keptObjects: []string{"networkpolicy.networking.k8s.io/atenet-router"},
 }}
 
 func TestSkippedGateway(t *testing.T) {
@@ -113,6 +130,9 @@ func TestSkippedGateway(t *testing.T) {
 		}
 		// A new install without the gateway has none of its objects.
 		var want []string
+		if os.Getenv(removedGatewayEnv) == "true" {
+			want = gw.keptObjects
+		}
 		if !slices.Equal(got, want) {
 			t.Errorf("the install has %q of %s, want %q", got, gw.name, want)
 		}
