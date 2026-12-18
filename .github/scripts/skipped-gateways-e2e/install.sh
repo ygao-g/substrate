@@ -21,7 +21,7 @@
 
 set -o errexit -o nounset -o pipefail
 
-gateway="${1:?usage: install.sh atenet-egress|atenet-router}"
+gateway="${1:?usage: install.sh atenet-egress|atenet-router|none}"
 
 case "${gateway}" in
 atenet-egress)
@@ -32,8 +32,13 @@ atenet-router)
   # selection for it.
   flags=(--no-atenet-router '--credential-provider={"name":"k8s.io"}')
   ;;
+none)
+  # Both gateways and the bundled provider, for a later run that deletes a
+  # gateway. The suite then expects the provider's policy ConfigMap.
+  flags=('--credential-provider={"name":"k8s.io"}')
+  ;;
 *)
-  echo "unknown gateway ${gateway}, want atenet-egress or atenet-router" >&2
+  echo "unknown gateway ${gateway}, want atenet-egress, atenet-router or none" >&2
   exit 1
   ;;
 esac
