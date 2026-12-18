@@ -47,7 +47,7 @@ func TestRouterConfigValidate(t *testing.T) {
 		{
 			name:    "unknown router rejected",
 			cfg:     routerConfig{Mode: ModeIngress, AtenetRouter: "blah"},
-			wantErr: "--atenet-dataplane must be",
+			wantErr: "--dataplane must be",
 		},
 		{
 			name:    "negative pprof mutex fraction rejected",
@@ -327,6 +327,34 @@ func TestRouterConfigAtenetRouter(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := tc.cfg.atenetRouter(); got != tc.want {
 				t.Fatalf("atenetRouter() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// --atenet-dataplane is the deprecated name of --dataplane.
+func TestDataplaneFlag(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		args []string
+		want atenetRouter
+	}{
+		{name: "default", want: atenetRouterEnvoy},
+		{name: "dataplane", args: []string{"--dataplane=agentgateway"}, want: atenetRouterAgentgateway},
+		{name: "deprecated atenet-dataplane", args: []string{"--atenet-dataplane=agentgateway"}, want: atenetRouterAgentgateway},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var cfg routerConfig
+			fs := pflag.NewFlagSet("router", pflag.ContinueOnError)
+			bindRouterFlags(fs, &cfg)
+			if err := fs.Parse(tc.args); err != nil {
+				t.Fatalf("parsing flags: %v", err)
+			}
+			if got := cfg.atenetRouter(); got != tc.want {
+				t.Errorf("atenetRouter() = %q, want %q", got, tc.want)
 			}
 		})
 	}
