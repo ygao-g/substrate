@@ -2,8 +2,8 @@
 
 Router has several responsibilities:
 
-* Serves Envoy xDS configuration when `--atenet-dataplane=envoy` (the default).
-  With `--atenet-dataplane=agentgateway`, the sidecar uses a static ConfigMap and
+* Serves Envoy xDS configuration when `--dataplane=envoy` (the default).
+  With `--dataplane=agentgateway`, the sidecar uses a static ConfigMap and
   atenet does not start an xDS server.
 * ext_proc server for the dataplane. To make the deployment and debugging easier, we will run this component together
   with the router, but this will be split later into its own component.
