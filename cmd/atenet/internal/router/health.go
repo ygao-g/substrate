@@ -164,6 +164,9 @@ func (rh *routerHealth) checkDataplane(ctx context.Context) (bool, string) {
 	if !rh.cfg.Mode.ServesIngress() {
 		return true, "Skipped (egress mode)"
 	}
+	if rh.cfg.atenetRouter() == atenetRouterStandalone {
+		return true, "Skipped (standalone, no dataplane in this pod)"
+	}
 
 	timeoutCtx, cancel := context.WithTimeout(ctx, dependencyHealthCheckTimeout)
 	defer cancel()
