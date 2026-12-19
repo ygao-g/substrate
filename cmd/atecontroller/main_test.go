@@ -179,7 +179,7 @@ func TestAtunnelClientIDs(t *testing.T) {
 					t.Fatalf("Set(%q): %v", arg, err)
 				}
 			}
-			got, err := atunnelClientIDs(tc.namespace, tc.serviceAccount, pflag.CommandLine.Changed(name), *atunnelClientIdentity)
+			got, err := atunnelClientIDs(tc.namespace, tc.serviceAccount)
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("atunnelClientIDs(%q) error = %v, want error %t", tc.args, err, tc.wantErr)
 			}
