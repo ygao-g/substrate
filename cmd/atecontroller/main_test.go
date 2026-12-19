@@ -139,11 +139,13 @@ func TestLoadFlagsFromEnvWorkerPprof(t *testing.T) {
 // A worker's atunnel cannot derive the router's namespace or ServiceAccount
 // itself, and it rejects the router when the ID names the wrong one.
 func TestAtunnelClientIDs(t *testing.T) {
-	t.Parallel()
 	const (
 		router = "spiffe://cluster.local/ns/ate-system/sa/atenet-router"
 		other  = "spiffe://cluster.local/ns/other/sa/router"
-		flag   = "--" + atunnelClientIdentityFlag + "="
+		// ate-setup passes the flag under this name: once for each ID, or
+		// once with an empty value.
+		name = "atunnel-client-identity"
+		flag = "--" + name + "="
 	)
 	for _, tc := range []struct {
 		name           string
@@ -162,13 +164,22 @@ func TestAtunnelClientIDs(t *testing.T) {
 		{name: "not a SPIFFE ID", args: []string{flag + "atenet-router"}, wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
-			ids := fs.StringSlice(atunnelClientIdentityFlag, nil, "")
-			if err := fs.Parse(tc.args); err != nil {
-				t.Fatalf("Parse(%q): %v", tc.args, err)
+			// The flag that main defines reads the arguments, so a new name
+			// or a new type of it fails here.
+			f := pflag.CommandLine.Lookup(name)
+			if f == nil {
+				t.Fatalf("no --%s flag registered", name)
 			}
-			got, err := atunnelClientIDs(tc.namespace, tc.serviceAccount, fs.Changed(atunnelClientIdentityFlag), *ids)
+			t.Cleanup(func() {
+				*atunnelClientIdentity = nil
+				f.Changed = false
+			})
+			for _, arg := range tc.args {
+				if err := pflag.CommandLine.Set(name, strings.TrimPrefix(arg, flag)); err != nil {
+					t.Fatalf("Set(%q): %v", arg, err)
+				}
+			}
+			got, err := atunnelClientIDs(tc.namespace, tc.serviceAccount, pflag.CommandLine.Changed(name), *atunnelClientIdentity)
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("atunnelClientIDs(%q) error = %v, want error %t", tc.args, err, tc.wantErr)
 			}
