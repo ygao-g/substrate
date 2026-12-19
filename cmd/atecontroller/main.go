@@ -267,7 +267,7 @@ func main() {
 	}
 
 	systemNamespace := installdefaults.NamespaceFromPodEnv()
-	clientIDs, err := atunnelClientIDs(systemNamespace, *routerServiceAccount, pflag.CommandLine.Changed(atunnelClientIdentityFlag), *atunnelClientIdentity)
+	clientIDs, err := atunnelClientIDs(systemNamespace, *routerServiceAccount)
 	if err != nil {
 		setupLog.Error(err, "invalid flag", "flag", "--"+atunnelClientIdentityFlag)
 		os.Exit(1)
@@ -381,13 +381,14 @@ func main() {
 }
 
 // atunnelClientIDs returns the SPIFFE IDs each worker's atunnel admits on
-// actor ingress: the ID of routerServiceAccount in namespace, or ids when
-// --atunnel-client-identity is passed. It sorts ids and drops duplicates, so
+// actor ingress: the ID of routerServiceAccount in namespace, or the IDs of
+// --atunnel-client-identity if passed. It sorts them and drops duplicates, so
 // that a new order of the same IDs does not change the worker pod template.
-func atunnelClientIDs(namespace, routerServiceAccount string, passed bool, ids []string) ([]string, error) {
-	if !passed {
+func atunnelClientIDs(namespace, routerServiceAccount string) ([]string, error) {
+	if !pflag.CommandLine.Changed(atunnelClientIdentityFlag) {
 		return []string{installdefaults.SPIFFEID(namespace, routerServiceAccount)}, nil
 	}
+	ids := *atunnelClientIdentity
 	for _, id := range ids {
 		if _, err := spiffeid.FromString(id); err != nil {
 			return nil, fmt.Errorf("%q is not a SPIFFE ID: %w", id, err)
