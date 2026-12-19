@@ -91,6 +91,8 @@ func TestMain(m *testing.M) {
 		Scheme:    mgr.GetScheme(),
 		Recorder:  mgr.GetEventRecorder("workerpool-controller"),
 		APIReader: mgr.GetAPIReader(),
+		// The workers list atenet-router, as in a default install.
+		AtunnelClientIDs: routerClientIDs,
 	}).SetupWithManager(mgr); err != nil {
 		fmt.Fprintf(os.Stderr, "controller setup failed: %v\n", err)
 		os.Exit(1)
@@ -157,6 +159,9 @@ func TestWorkerPoolCreatesDeployment(t *testing.T) {
 		}
 		container := dep.Spec.Template.Spec.Containers[0]
 		if container.Image != "worker:v1" || container.Name != "worker" {
+			return false, nil
+		}
+		if !slices.Contains(container.Args, "--atunnel-client-identity="+routerClientIDs[0]) {
 			return false, nil
 		}
 		if dep.Spec.Template.Labels["ate.dev/worker-pool"] != wp.Name {
