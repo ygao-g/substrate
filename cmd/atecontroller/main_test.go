@@ -136,6 +136,51 @@ func TestLoadFlagsFromEnvWorkerPprof(t *testing.T) {
 	}
 }
 
+// A worker's atunnel cannot derive the router's namespace or ServiceAccount
+// itself, and it rejects the router when the ID names the wrong one.
+func TestAtunnelClientID(t *testing.T) {
+	t.Parallel()
+	// ate-setup passes the flag under this name, with one ID.
+	f := pflag.CommandLine.Lookup("atunnel-client-identity")
+	if f == nil {
+		t.Fatal("no --atunnel-client-identity flag registered")
+	}
+	if got := f.Value.Type(); got != "string" || f.DefValue != "" {
+		t.Fatalf("--atunnel-client-identity has type %q and default %q, want string and an empty default", got, f.DefValue)
+	}
+
+	const (
+		router = "spiffe://cluster.local/ns/ate-system/sa/atenet-router"
+		other  = "spiffe://cluster.local/ns/other/sa/router"
+	)
+	for _, tc := range []struct {
+		name           string
+		identity       string
+		namespace      string
+		serviceAccount string
+		want           string
+		wantErr        bool
+	}{
+		{name: "default install", namespace: "ate-system", serviceAccount: "atenet-router", want: router},
+		{name: "relocated namespace", namespace: "substrate-test", serviceAccount: "atenet-router", want: "spiffe://cluster.local/ns/substrate-test/sa/atenet-router"},
+		{name: "prefixed ServiceAccount", namespace: "kagent-system", serviceAccount: "kagent-atenet-router", want: "spiffe://cluster.local/ns/kagent-system/sa/kagent-atenet-router"},
+		{name: "the flag replaces the router's ID", identity: other, namespace: "ate-system", serviceAccount: "atenet-router", want: other},
+		{name: "not a SPIFFE ID", identity: "atenet-router", namespace: "ate-system", serviceAccount: "atenet-router", wantErr: true},
+		{name: "two IDs with a comma", identity: other + "," + router, namespace: "ate-system", serviceAccount: "atenet-router", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := atunnelClientID(tc.identity, tc.namespace, tc.serviceAccount)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("atunnelClientID(%q, %q, %q) error = %v, want error %t", tc.identity, tc.namespace, tc.serviceAccount, err, tc.wantErr)
+			}
+			if got != tc.want {
+				t.Errorf("atunnelClientID(%q, %q, %q) = %q, want %q", tc.identity, tc.namespace, tc.serviceAccount, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestNewControllerRuntimeLoggerVerbosity(t *testing.T) {
 	const probe = "verbosity-probe"
 

@@ -138,8 +138,9 @@ func buildDeploymentApplyConfig(wp *atev1.WorkerPool, otel workerOTelSettings, p
 		"--atunnel-connect-listen-address=:8443",
 		"--atunnel-credential-bundle=" + atunnelIdentityMountPath + "/credential-bundle.pem",
 		"--atunnel-trust-bundle=" + atunnelIdentityMountPath + "/trust-bundle.pem",
-		// The peers atunnel authenticates live in substrate's namespace, not
-		// the worker's, so the controller passes their identities rather than
+		// atelet lives in substrate's namespace, not the worker's, and an
+		// ingress router can live in any namespace, so the controller
+		// passes their identities rather than
 		// letting worker assume the default install. --atunnel-client-identity
 		// has been accepted by every worker that carries this controller's
 		// contemporaries, so it is always safe to pass.
