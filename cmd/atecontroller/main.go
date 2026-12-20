@@ -283,7 +283,7 @@ func main() {
 		},
 		SystemNamespace:      systemNamespace,
 		AteletServiceAccount: *ateletServiceAccount,
-		RouterServiceAccount: *routerServiceAccount,
+		AtunnelClientID:      installdefaults.SPIFFEID(systemNamespace, *routerServiceAccount),
 		DNSEgressPolicy:      *dnsEgressPolicy,
 		PreviewGates:         previewGates.Enabled(),
 		Recorder:             mgr.GetEventRecorder("workerpool-controller"),
