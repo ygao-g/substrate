@@ -444,6 +444,10 @@ through one frontend or gateway, list that gateway's identity. If several
 services call the router, list each of them. Any listed client may reach any
 actor.
 
+To run a router of your own in place of atenet-router, install with
+`--no-atenet-router` and follow
+[Bring your own ingress router](../security/extensibility.md#bring-your-own-ingress-router).
+
 ## Secrets
 
 Credentials should come from the environment, not from a document that gets

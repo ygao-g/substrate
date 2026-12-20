@@ -68,7 +68,7 @@ In **A**, an application creates an actor. In **B**, it sends the actor a reques
 | B3 | `ate-api-server` tells the `atelet` on the chosen node to restore the actor. | `atelet` accepts only `ate-api-server`'s identity. |
 | B4 | `atelet` downloads the actor's snapshot. | On GCS, credentials grant read/write access to this actor's snapshot prefix and read-only access to the template's source tag prefix (S3 uses the plugin's own pod credentials). |
 | B5 | `atelet` tells `ateworker` to start a sandbox from the snapshot. If the node hasn't cached the image, `atelet` pulls it first. | The call stays on the node. |
-| B6 | The router forwards the request to `atunnel` in the actor's Worker Pod. | `atunnel` accepts only the router's identity, and NetworkPolicy admits only the router. |
+| B6 | The router forwards the request to `atunnel` in the actor's Worker Pod. | `atunnel` accepts only the router's identity, and NetworkPolicy admits only the router, or an operator's own router that a NetworkPolicy of the operator admits. |
 | B7 | `atunnel` delivers the request to the actor's sandbox. | It goes only to the actor named in the request. |
 | B8 | The actor calls a tool. nftables outside the sandbox send the connection to `atunnel`. | DNS answers only names in the actor's egress policy. Other protocols are dropped. |
 | B9 | `atunnel` forwards the call to `atenet-egress` with a certificate for this actor. | The certificate is issued only to the worker the actor is assigned to. |
