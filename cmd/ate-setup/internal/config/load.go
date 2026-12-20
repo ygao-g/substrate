@@ -245,6 +245,7 @@ func buildConfig(root string, env map[string]string, r *Resolved) (*Config, erro
 		APIAuthzBootstrapOwners:     bootstrapOwners,
 		EgressGatewayExtraSPIFFEIDs: splitList(r.String("ateapi.authz.egressGatewayExtraSPIFFEIDs")),
 		IngressRouterExtraSPIFFEIDs: splitList(r.String("ateapi.authz.ingressRouterExtraSPIFFEIDs")),
+		AtunnelClientSPIFFEID:       r.String("atecontroller.atunnelClientSPIFFEID"),
 		DefaultEgressGatewayAddress: r.String("ateapi.defaultEgressGatewayAddress"),
 
 		BucketName:         r.String("storage.bucketName"),
@@ -465,6 +466,16 @@ func validateResolved(cfg *Config, r *Resolved) error {
 		if _, err := spiffeid.FromString(id); err != nil {
 			ids, _ := r.Value("ateapi.authz.ingressRouterExtraSPIFFEIDs")
 			return &InvalidError{Value: ids, Want: fmt.Sprintf("a comma-separated list of SPIFFE IDs (%q: %v)", id, err)}
+		}
+	}
+	if id := cfg.AtunnelClientSPIFFEID; id != "" {
+		value, _ := r.Value("atecontroller.atunnelClientSPIFFEID")
+		if _, err := spiffeid.FromString(id); err != nil {
+			return &InvalidError{Value: value, Want: fmt.Sprintf("one SPIFFE ID (%v)", err)}
+		}
+		if !cfg.NoAtenetRouter {
+			skip, _ := r.Value("atenet.router.skip")
+			return &ConflictError{A: value, B: skip, Why: "each worker admits one ingress client, so the workers would refuse atenet-router"}
 		}
 	}
 	// ate-api-server applies the same rule at startup.
