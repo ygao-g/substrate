@@ -166,6 +166,8 @@ func TestRenderServerPod(t *testing.T) {
 		spec          ServerPod
 		wantPublished int32 // the Service's port
 		wantListen    int   // args, containerPort, probe and Service targetPort
+		// the pod's serviceAccountName
+		wantServiceAccount string
 	}{{
 		name: "maps a privileged published port to an unprivileged listener",
 		spec: ServerPod{
@@ -187,10 +189,26 @@ func TestRenderServerPod(t *testing.T) {
 		},
 		wantPublished: 8080,
 		wantListen:    8080,
+	}, {
+		name: "runs as the named ServiceAccount",
+		spec: ServerPod{
+			Name:               "gateway",
+			ImportPath:         "go.ate.dev/substrate/internal/e2e/fixtures/testserver",
+			Args:               []string{"http"},
+			Port:               8080,
+			ServiceAccountName: "gateway",
+		},
+		wantPublished:      8080,
+		wantListen:         8080,
+		wantServiceAccount: "gateway",
 	}}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			pod, service := renderServerPodDocs(t, tc.spec)
+
+			if got := pod.Spec.ServiceAccountName; got != tc.wantServiceAccount {
+				t.Errorf("serviceAccountName = %q, want %q", got, tc.wantServiceAccount)
+			}
 
 			container := pod.Spec.Containers[0]
 			if len(container.Ports) != 1 || len(service.Spec.Ports) != 1 {
