@@ -20,6 +20,9 @@ $ go test -v ./internal/e2e/suites/... -args --e2e
     names the suite's gateways in `--ingress-router-extra-spiffe-ids` and
     `--atunnel-client-spiffe-id`
     (`.github/workflows/byo-ingress-e2e.yaml` runs it).
+    The workflow also runs five ingress tests of
+    `internal/e2e/suites/networking` through a copy of `atenet-router` that the
+    suite leaves (`.github/scripts/byo-ingress-e2e/run-router-tests.sh`).
 * Each suite should implement TestMain using e2e.RunTestMain()
   * e2e tests will be skipped for ordinary unit tests unless the `--e2e` flag
     is set e.g. `go test ./internal/e2e/suites/... -args --e2e`

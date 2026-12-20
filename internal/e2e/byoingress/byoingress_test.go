@@ -19,10 +19,12 @@
 //
 // The suite expects the install of .github/scripts/byo-ingress-e2e/install.sh.
 // It fails on any other install, so it lives outside internal/e2e/suites.
-// From this checkout, on a new kind cluster:
+// TestProductRouterServesActor runs a copy of atenet-router in the same
+// namespace. It needs the two variables that name the router copy. From this
+// checkout, on a new kind cluster:
 //
 //	.github/scripts/byo-ingress-e2e/install.sh gvisor
-//	hack/run-e2e-kind.sh ./internal/e2e/byoingress
+//	E2E_INGRESS_ROUTER_NAMESPACE=ate-e2e-byo-gateway E2E_INGRESS_ROUTER_SERVICE=byo-router hack/run-e2e-kind.sh ./internal/e2e/byoingress
 package byoingress
 
 import (
@@ -113,24 +115,16 @@ func TestGatewayInAnotherNamespaceReachesActor(t *testing.T) {
 	deleteNamespace := func() { _ = namespaces.Delete(context.Background(), gatewayNamespace, metav1.DeleteOptions{}) }
 	deletePolicy()
 	t.Cleanup(deletePolicy)
-	deleteNamespace()
-	err = wait.PollUntilContextTimeout(ctx, pollInterval, 3*time.Minute, true, func(ctx context.Context) (bool, error) {
-		_, err := namespaces.Get(ctx, gatewayNamespace, metav1.GetOptions{})
-		return apierrors.IsNotFound(err), nil
-	})
-	if err != nil {
-		t.Fatalf("waiting for the namespace %s of an earlier run to go: %v", gatewayNamespace, err)
-	}
 	// The e2e label lets hack/cleanup-e2e.sh remove the namespace.
-	namespace := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: gatewayNamespace, Labels: map[string]string{e2e.NamespaceLabel: "true"}}}
-	if _, err := namespaces.Create(ctx, namespace, metav1.CreateOptions{}); err != nil {
-		t.Fatalf("creating the namespace %s: %v", gatewayNamespace, err)
-	}
-	// A failed test keeps the namespace: the gateway logs say why a hop failed.
+	newGatewayNamespace(t, ctx, k8s, map[string]string{e2e.NamespaceLabel: "true"})
+	// A failed test prints the gateway logs, which say why a hop failed. It
+	// keeps the namespace until the next test or the next run replaces it.
 	t.Cleanup(func() {
-		if !t.Failed() {
-			deleteNamespace()
+		if t.Failed() {
+			logGatewayPods(t, k8s)
+			return
 		}
+		deleteNamespace()
 	})
 	for _, name := range []string{gatewayListed, gatewayRoleOnly, gatewayUnlisted} {
 		account := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: name}}
@@ -279,5 +273,46 @@ func gatewayPod(name string) e2e.ServerPod {
 			{Name: "podidentity", MountPath: identityDir, ReadOnly: true},
 			{Name: "servicedns-ca", MountPath: apiCADir, ReadOnly: true},
 		},
+	}
+}
+
+// newGatewayNamespace deletes gatewayNamespace of an earlier run, waits until
+// it is gone, and creates it with labels.
+func newGatewayNamespace(t *testing.T, ctx context.Context, k8s kubernetes.Interface, labels map[string]string) {
+	t.Helper()
+	namespaces := k8s.CoreV1().Namespaces()
+	_ = namespaces.Delete(ctx, gatewayNamespace, metav1.DeleteOptions{})
+	err := wait.PollUntilContextTimeout(ctx, pollInterval, 3*time.Minute, true, func(ctx context.Context) (bool, error) {
+		_, err := namespaces.Get(ctx, gatewayNamespace, metav1.GetOptions{})
+		return apierrors.IsNotFound(err), nil
+	})
+	if err != nil {
+		t.Fatalf("waiting for the namespace %s of an earlier run to go: %v", gatewayNamespace, err)
+	}
+	namespace := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: gatewayNamespace, Labels: labels}}
+	if _, err := namespaces.Create(ctx, namespace, metav1.CreateOptions{}); err != nil {
+		t.Fatalf("creating the namespace %s: %v", gatewayNamespace, err)
+	}
+}
+
+// logGatewayPods prints the last log lines of each pod of gatewayNamespace.
+func logGatewayPods(t *testing.T, k8s kubernetes.Interface) {
+	t.Helper()
+	ctx := context.Background()
+	pods := k8s.CoreV1().Pods(gatewayNamespace)
+	list, err := pods.List(ctx, metav1.ListOptions{})
+	if err != nil {
+		t.Logf("listing the pods of %s: %v", gatewayNamespace, err)
+		return
+	}
+	for _, pod := range list.Items {
+		for _, container := range pod.Spec.Containers {
+			raw, err := pods.GetLogs(pod.Name, &corev1.PodLogOptions{Container: container.Name, TailLines: ptr.To(int64(40))}).DoRaw(ctx)
+			if err != nil {
+				t.Logf("reading the log of %s/%s, container %s: %v", gatewayNamespace, pod.Name, container.Name, err)
+				continue
+			}
+			t.Logf("log of %s/%s, container %s:\n%s", gatewayNamespace, pod.Name, container.Name, raw)
+		}
 	}
 }
