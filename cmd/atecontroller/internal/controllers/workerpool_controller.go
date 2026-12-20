@@ -81,14 +81,15 @@ type WorkerPoolReconciler struct {
 	// WorkerPprof is the pprof configuration propagated to worker pods.
 	WorkerPprof WorkerPprofSettings
 	// SystemNamespace is the namespace substrate's control plane runs in, and
-	// AteletServiceAccount / RouterServiceAccount are the ServiceAccounts those
-	// components run as. Together they name the SPIFFE identities that atunnel
-	// authenticates inside each worker, which is why the ServiceAccount names
-	// are configuration and not constants: a deployment that prefixes
-	// resource names changes them.
+	// AteletServiceAccount is the ServiceAccount atelet runs as. Together they
+	// name the SPIFFE identity of atelet that atunnel authenticates inside each
+	// worker, which is why the ServiceAccount name is configuration and not a
+	// constant: a deployment that prefixes resource names changes it.
 	SystemNamespace      string
 	AteletServiceAccount string
-	RouterServiceAccount string
+	// AtunnelClientID is the SPIFFE ID that atunnel admits on actor ingress
+	// inside each worker.
+	AtunnelClientID string
 	// DNSEgressPolicy is the --dns-egress-policy mode propagated to worker pods.
 	DNSEgressPolicy string
 	// PreviewGates are the names of the controller's enabled preview gates,
@@ -345,7 +346,7 @@ func (r *WorkerPoolReconciler) applyDeployment(ctx context.Context, wp *atev1.Wo
 		LogsExporter:         r.OTelLogsExporter,
 		TracesExporter:       r.OTelTracesExporter,
 		MetricsExporter:      r.OTelMetricsExporter,
-	}, r.WorkerPprof, r.SystemNamespace, r.AteletServiceAccount, r.RouterServiceAccount, r.DNSEgressPolicy, r.PreviewGates)
+	}, r.WorkerPprof, r.SystemNamespace, r.AteletServiceAccount, r.AtunnelClientID, r.DNSEgressPolicy, r.PreviewGates)
 	if err := r.Apply(ctx, depAC, client.FieldOwner(workerPoolFieldOwner), client.ForceOwnership); err != nil {
 		return fmt.Errorf("failed to apply Deployment: %w", err)
 	}
