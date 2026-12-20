@@ -27,6 +27,7 @@ on:
       - '.github/scripts/upgrade-e2e/enable-kvm.sh'
       - '.github/scripts/upgrade-e2e/dump-diagnostics.sh'
       - 'internal/e2e/byoingress/**'
+      - 'internal/e2e/ingressrouter.go'
       - 'internal/e2e/fixtures/testserver/gateway.go'
   workflow_dispatch:
 permissions:
@@ -51,6 +52,9 @@ jobs:
       E2E_SANDBOX_CLASS: ${{ matrix.sandbox == 'microvm' && 'microvm' || '' }}
       ARTIFACTS: ${{ github.workspace }}/_artifacts
       DOCKERHUB_MIRROR: https://mirror.gcr.io
+      # The suite runs a copy of atenet-router as the ingress router and keeps it.
+      E2E_INGRESS_ROUTER_NAMESPACE: ate-e2e-byo-gateway
+      E2E_INGRESS_ROUTER_SERVICE: byo-router
     steps:
     - name: Checkout
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
