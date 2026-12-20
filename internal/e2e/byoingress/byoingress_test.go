@@ -37,11 +37,9 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
-	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
@@ -64,8 +62,6 @@ const (
 	gatewayRoleOnly  = "gateway-role-only"
 	gatewayUnlisted  = "gateway-unlisted"
 	gatewayPort      = 8080
-	// policyName names the NetworkPolicy that the test adds to the pool namespace.
-	policyName = "byo-ingress-gateway"
 
 	pollInterval = time.Second
 	pollTimeout  = 90 * time.Second
@@ -113,7 +109,7 @@ func TestGatewayInAnotherNamespaceReachesActor(t *testing.T) {
 	// test, and a new namespace. A failed delete shows in the wait or in step 3.
 	policies := k8s.NetworkingV1().NetworkPolicies(f.PoolNamespace)
 	namespaces := k8s.CoreV1().Namespaces()
-	deletePolicy := func() { _ = policies.Delete(context.Background(), policyName, metav1.DeleteOptions{}) }
+	deletePolicy := func() { _ = policies.Delete(context.Background(), e2e.IngressRouterPolicyName, metav1.DeleteOptions{}) }
 	deleteNamespace := func() { _ = namespaces.Delete(context.Background(), gatewayNamespace, metav1.DeleteOptions{}) }
 	deletePolicy()
 	t.Cleanup(deletePolicy)
@@ -203,8 +199,8 @@ func TestGatewayInAnotherNamespaceReachesActor(t *testing.T) {
 	expect("step 3, no NetworkPolicy in the pool namespace", gatewayListed, []string{workerClosed}, apiClosed...)
 	wantState("step 3", ateapi.ActorState_ACTOR_STATE_RUNNING)
 
-	if _, err := policies.Create(ctx, gatewayPolicy(f.PoolNamespace), metav1.CreateOptions{}); err != nil {
-		t.Fatalf("step 4: creating the NetworkPolicy %s/%s: %v", f.PoolNamespace, policyName, err)
+	if _, err := policies.Create(ctx, e2e.IngressRouterPolicy(f.PoolNamespace, gatewayNamespace), metav1.CreateOptions{}); err != nil {
+		t.Fatalf("step 4: creating the NetworkPolicy %s/%s: %v", f.PoolNamespace, e2e.IngressRouterPolicyName, err)
 	}
 	expect("step 4, each piece is there", gatewayListed, []string{served}, workerClosed)
 
@@ -282,25 +278,6 @@ func gatewayPod(name string) e2e.ServerPod {
 		VolumeMounts: []corev1.VolumeMount{
 			{Name: "podidentity", MountPath: identityDir, ReadOnly: true},
 			{Name: "servicedns-ca", MountPath: apiCADir, ReadOnly: true},
-		},
-	}
-}
-
-// gatewayPolicy is the NetworkPolicy that the docs give an operator: it admits
-// the router's namespace to atunnel's two ports on each worker pod of a namespace.
-func gatewayPolicy(poolNamespace string) *networkingv1.NetworkPolicy {
-	port := func(number int32) networkingv1.NetworkPolicyPort {
-		return networkingv1.NetworkPolicyPort{Protocol: ptr.To(corev1.ProtocolTCP), Port: ptr.To(intstr.FromInt32(number))}
-	}
-	return &networkingv1.NetworkPolicy{
-		ObjectMeta: metav1.ObjectMeta{Name: policyName, Namespace: poolNamespace},
-		Spec: networkingv1.NetworkPolicySpec{
-			PodSelector: metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{{Key: "ate.dev/worker-pool", Operator: metav1.LabelSelectorOpExists}}},
-			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
-			Ingress: []networkingv1.NetworkPolicyIngressRule{{
-				From:  []networkingv1.NetworkPolicyPeer{{NamespaceSelector: metav1.SetAsLabelSelector(map[string]string{corev1.LabelMetadataName: gatewayNamespace})}},
-				Ports: []networkingv1.NetworkPolicyPort{port(443), port(8443)},
-			}},
 		},
 	}
 }
