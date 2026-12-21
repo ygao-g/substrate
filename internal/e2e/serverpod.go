@@ -82,6 +82,9 @@ type ServerPod struct {
 	// HealthPath is the HTTP readiness path, defaulting to /healthz. Ignored
 	// when GRPCProbe is set.
 	HealthPath string
+	// ServiceAccountName runs the pod as that ServiceAccount of its namespace,
+	// which must exist. Empty runs it as the namespace's default one.
+	ServiceAccountName string
 	// Volumes and VolumeMounts carry whatever credentials the server needs.
 	// Typed, rather than more YAML in the template, so the Secret names here
 	// sit beside the code that creates them instead of drifting from it.
@@ -228,8 +231,19 @@ func renderServerPod(t *testing.T, spec ServerPod, namespace string) string {
 		// a pod one. An empty list takes its whole line, key included.
 		"${VOLUME_MOUNTS}": yamlListBlock(t, "volumeMounts", spec.VolumeMounts, 4),
 		"${VOLUMES}":       yamlListBlock(t, "volumes", spec.Volumes, 2),
+		// A pod field, as volumes is.
+		"${SERVICE_ACCOUNT_NAME}": serverServiceAccountName(spec),
 	}
 	return renderManifest(t, serverPodTemplate, inline, blocks)
+}
+
+// serverServiceAccountName renders the pod's `serviceAccountName:` line, and
+// nothing, which drops the placeholder's line, for a spec that names none.
+func serverServiceAccountName(spec ServerPod) string {
+	if spec.ServiceAccountName == "" {
+		return ""
+	}
+	return "  serviceAccountName: " + spec.ServiceAccountName
 }
 
 // serverArgs renders the container's `args:` list -- spec.Args followed by the
