@@ -15,8 +15,12 @@
 package e2e
 
 import (
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -40,14 +44,7 @@ import (
 //     is what lets a comment mention one without being deleted.
 func renderManifest(t *testing.T, relPath string, inline, blocks map[string]string) string {
 	t.Helper()
-	root, err := FindRepoRoot()
-	if err != nil {
-		t.Fatalf("FindRepoRoot: %v", err)
-	}
-	raw, err := os.ReadFile(filepath.Join(root, relPath))
-	if err != nil {
-		t.Fatalf("reading manifest template %s: %v", relPath, err)
-	}
+	raw := readRepoFile(t, relPath)
 
 	var out []string
 	for line := range strings.SplitSeq(string(raw), "\n") {
@@ -68,6 +65,53 @@ func renderManifest(t *testing.T, relPath string, inline, blocks map[string]stri
 		t.Fatalf("writing rendered manifest %s: %v", rendered, err)
 	}
 	return rendered
+}
+
+// readRepoFile returns the file at the repo-relative path.
+func readRepoFile(t *testing.T, path string) []byte {
+	t.Helper()
+	root, err := FindRepoRoot()
+	if err != nil {
+		t.Fatalf("FindRepoRoot: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(root, path))
+	if err != nil {
+		t.Fatalf("reading %s: %v", path, err)
+	}
+	return raw
+}
+
+// decodeManifest decodes the documents of manifest into the objects of into,
+// which maps a kind to its object. It drops each document of a kind in skip.
+// It returns an error unless manifest holds each kind of into exactly once,
+// and no kind outside into and skip.
+func decodeManifest(manifest string, into map[string]any, skip ...string) error {
+	counts := map[string]int{}
+	for _, doc := range regexp.MustCompile(`(?m)^---$`).Split(manifest, -1) {
+		var meta struct {
+			Kind string `json:"kind"`
+		}
+		if err := yaml.Unmarshal([]byte(doc), &meta); err != nil {
+			return fmt.Errorf("while reading the kind of a document of the manifest: %w", err)
+		}
+		if slices.Contains(skip, meta.Kind) {
+			continue
+		}
+		object, ok := into[meta.Kind]
+		if !ok {
+			return fmt.Errorf("unknown kind %q in the manifest", meta.Kind)
+		}
+		counts[meta.Kind]++
+		if err := yaml.UnmarshalStrict([]byte(doc), object); err != nil {
+			return fmt.Errorf("while decoding the %s of the manifest: %w", meta.Kind, err)
+		}
+	}
+	for _, kind := range slices.Sorted(maps.Keys(into)) {
+		if counts[kind] != 1 {
+			return fmt.Errorf("the manifest holds %d objects of the kind %s, want 1", counts[kind], kind)
+		}
+	}
+	return nil
 }
 
 // yamlListBlock renders items as `key:` followed by their YAML, every line

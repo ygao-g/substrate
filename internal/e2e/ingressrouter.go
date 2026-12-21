@@ -19,8 +19,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -135,36 +133,9 @@ func renderIngressRouter(manifest []byte, r IngressRouter, routerImage, envoyIma
 	}
 
 	objects := &ingressRouterObjects{EnvoyConfig: &corev1.ConfigMap{}, Deployment: &appsv1.Deployment{}, Service: &corev1.Service{}}
-	counts := map[string]int{}
-	for _, doc := range regexp.MustCompile(`(?m)^---$`).Split(string(manifest), -1) {
-		var meta struct {
-			Kind string `json:"kind"`
-		}
-		if err := yaml.Unmarshal([]byte(doc), &meta); err != nil {
-			return nil, fmt.Errorf("while reading the kind of a document of the router manifest: %w", err)
-		}
-		var into any
-		switch meta.Kind {
-		case "ServiceAccount", "Role", "RoleBinding":
-			continue
-		case "ConfigMap":
-			into = objects.EnvoyConfig
-		case "Deployment":
-			into = objects.Deployment
-		case "Service":
-			into = objects.Service
-		default:
-			return nil, fmt.Errorf("unknown kind %q in the router manifest", meta.Kind)
-		}
-		counts[meta.Kind]++
-		if err := yaml.UnmarshalStrict([]byte(doc), into); err != nil {
-			return nil, fmt.Errorf("while decoding the %s of the router manifest: %w", meta.Kind, err)
-		}
-	}
-	for _, kind := range []string{"ConfigMap", "Deployment", "Service"} {
-		if counts[kind] != 1 {
-			return nil, fmt.Errorf("the router manifest holds %d objects of the kind %s, want 1", counts[kind], kind)
-		}
+	into := map[string]any{"ConfigMap": objects.EnvoyConfig, "Deployment": objects.Deployment, "Service": objects.Service}
+	if err := decodeManifest(string(manifest), into, "ServiceAccount", "Role", "RoleBinding"); err != nil {
+		return nil, err
 	}
 
 	objects.EnvoyConfig.Namespace = r.Namespace
@@ -271,29 +242,9 @@ func DeployIngressRouter(t *testing.T, ctx context.Context, clients *Clients, r 
 		t.Fatalf("the install enables the preview gates %v, and the router copy gets no --preview argument", gates)
 	}
 
-	// atenet-egress runs the two images of atenet-router.
-	egress, err := clients.K8s.AppsV1().Deployments(SystemNamespace()).Get(ctx, ResourceName("atenet-egress"), metav1.GetOptions{})
-	if err != nil {
-		t.Fatalf("reading the Deployment %s/%s: %v", SystemNamespace(), ResourceName("atenet-egress"), err)
-	}
-	image := func(name string) string {
-		containers := egress.Spec.Template.Spec.Containers
-		i := slices.IndexFunc(containers, func(c corev1.Container) bool { return c.Name == name })
-		if i < 0 {
-			t.Fatalf("the Deployment %s/%s has no container %q", egress.Namespace, egress.Name, name)
-		}
-		return containers[i].Image
-	}
-	routerImage, envoyImage := image("ext-proc"), image("envoy")
+	routerImage, envoyImage := atenetImages(t, ctx, clients)
 
-	root, err := FindRepoRoot()
-	if err != nil {
-		t.Fatalf("FindRepoRoot: %v", err)
-	}
-	manifest, err := os.ReadFile(filepath.Join(root, ingressRouterManifest))
-	if err != nil {
-		t.Fatalf("reading the router manifest %s: %v", ingressRouterManifest, err)
-	}
+	manifest := readRepoFile(t, ingressRouterManifest)
 	objects, err := renderIngressRouter(manifest, r, routerImage, envoyImage, []string{RouterClientSPIFFEID(RouterClientServiceAccount)})
 	if err != nil {
 		t.Fatalf("rendering the router copy %s/%s: %v", r.Namespace, r.Name, err)
@@ -319,21 +270,46 @@ func DeployIngressRouter(t *testing.T, ctx context.Context, clients *Clients, r 
 	if _, err := clients.K8s.CoreV1().Services(r.Namespace).Create(ctx, objects.Service, metav1.CreateOptions{}); err != nil {
 		t.Fatalf("creating the Service %s/%s: %v", r.Namespace, r.Name, err)
 	}
-	deployments := clients.K8s.AppsV1().Deployments(r.Namespace)
-	if _, err := deployments.Create(ctx, objects.Deployment, metav1.CreateOptions{}); err != nil {
+	if _, err := clients.K8s.AppsV1().Deployments(r.Namespace).Create(ctx, objects.Deployment, metav1.CreateOptions{}); err != nil {
 		t.Fatalf("creating the Deployment %s/%s: %v", r.Namespace, r.Name, err)
 	}
+	waitForDeploymentAvailable(t, ctx, clients.K8s, r.Namespace, r.Name)
+}
 
+// atenetImages returns the image of atenet and the image of Envoy that the
+// install runs. It reads them from atenet-egress, which runs the two images
+// of atenet-router.
+func atenetImages(t *testing.T, ctx context.Context, clients *Clients) (atenet, envoy string) {
+	t.Helper()
+	egress, err := clients.K8s.AppsV1().Deployments(SystemNamespace()).Get(ctx, ResourceName("atenet-egress"), metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("reading the Deployment %s/%s: %v", SystemNamespace(), ResourceName("atenet-egress"), err)
+	}
+	image := func(name string) string {
+		containers := egress.Spec.Template.Spec.Containers
+		i := slices.IndexFunc(containers, func(c corev1.Container) bool { return c.Name == name })
+		if i < 0 {
+			t.Fatalf("the Deployment %s/%s has no container %q", egress.Namespace, egress.Name, name)
+		}
+		return containers[i].Image
+	}
+	return image("ext-proc"), image("envoy")
+}
+
+// waitForDeploymentAvailable waits until each replica of the Deployment
+// namespace/name is available.
+func waitForDeploymentAvailable(t *testing.T, ctx context.Context, k8s kubernetes.Interface, namespace, name string) {
+	t.Helper()
 	var status appsv1.DeploymentStatus
-	err = wait.PollUntilContextTimeout(ctx, time.Second, 5*time.Minute, true, func(ctx context.Context) (bool, error) {
-		deployment, err := deployments.Get(ctx, r.Name, metav1.GetOptions{})
+	err := wait.PollUntilContextTimeout(ctx, time.Second, 5*time.Minute, true, func(ctx context.Context) (bool, error) {
+		deployment, err := k8s.AppsV1().Deployments(namespace).Get(ctx, name, metav1.GetOptions{})
 		if err != nil {
-			return false, fmt.Errorf("while reading the Deployment %q: %w", r.Name, err)
+			return false, fmt.Errorf("while reading the Deployment %q: %w", name, err)
 		}
 		status = deployment.Status
 		return status.ObservedGeneration == deployment.Generation && status.AvailableReplicas == ptr.Deref(deployment.Spec.Replicas, 1), nil
 	})
 	if err != nil {
-		t.Fatalf("waiting for the Deployment %s/%s to be available: %v (last status: %+v)", r.Namespace, r.Name, err, status)
+		t.Fatalf("waiting for the Deployment %s/%s to be available: %v (last status: %+v)", namespace, name, err, status)
 	}
 }

@@ -52,10 +52,10 @@ func TestProductRouterServesActor(t *testing.T) {
 	// The test leaves the namespace and the NetworkPolicy in each case: the
 	// next workflow step sends more tests through the router copy. The next
 	// run deletes both at its start.
-	newGatewayNamespace(t, ctx, k8s, map[string]string{e2e.NamespaceLabel: "true", "ate.dev/api-access": "true"})
+	newNamespace(t, ctx, k8s, gatewayNamespace, map[string]string{e2e.NamespaceLabel: "true", "ate.dev/api-access": "true"})
 	t.Cleanup(func() {
 		if t.Failed() {
-			logGatewayPods(t, k8s)
+			logPods(t, k8s, gatewayNamespace)
 		}
 	})
 	// The ID of gatewayListed is the one client ID of the install.
