@@ -21,6 +21,8 @@ on:
   schedule:
     - cron: '13 6 * * *'
   pull_request:
+    # The files of the lane, the manifest that it copies and the client that
+    # it aims at the copy.
     paths:
       - '.github/workflows/byo-ingress-e2e.yaml'
       - '.github/scripts/byo-ingress-e2e/**'
@@ -28,6 +30,8 @@ on:
       - '.github/scripts/dump-diagnostics.sh'
       - 'internal/e2e/byoingress/**'
       - 'internal/e2e/ingressrouter.go'
+      - 'internal/e2e/router_client.go'
+      - 'manifests/ate-install/atenet-router.yaml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -52,7 +56,7 @@ jobs:
       ARTIFACTS: ${{ github.workspace }}/_artifacts
       DOCKERHUB_MIRROR: https://mirror.gcr.io
       # The suite runs a copy of atenet-router as the ingress router and keeps it.
-      # The step after the suite sends five ingress tests of the networking suite through the copy.
+      # These two aim the five ingress tests of the networking suite at the copy.
       E2E_INGRESS_ROUTER_NAMESPACE: ate-e2e-byo-router
       E2E_INGRESS_ROUTER_SERVICE: byo-router
     steps:
