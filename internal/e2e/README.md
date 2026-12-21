@@ -19,6 +19,7 @@ $ go test -v ./internal/e2e/suites/... -args --e2e
   * `internal/e2e/byoingress` needs an install without `atenet-router` that
     names the suite's router in `--ingress-router-extra-spiffe-ids` and
     `--atunnel-client-spiffe-id`.
+    `.github/workflows/byo-ingress-e2e.yaml` runs it.
 * Each suite should implement TestMain using e2e.RunTestMain()
   * e2e tests will be skipped for ordinary unit tests unless the `--e2e` flag
     is set e.g. `go test ./internal/e2e/suites/... -args --e2e`
