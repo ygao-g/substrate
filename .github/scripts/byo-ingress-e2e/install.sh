@@ -17,7 +17,8 @@
 # Installs Agent Substrate on the kind cluster without atenet-router, plus the
 # counter demo of SANDBOX, for the BYO ingress suite (internal/e2e/byoingress).
 # The suite's gateways gateway and gateway-role-only hold ate-api-server's role
-# ingress_router, and the workers admit only gateway.
+# ingress_router, and the workers admit only gateway. The suite's standalone
+# ext_proc server also holds the role.
 #
 #   .github/scripts/byo-ingress-e2e/install.sh SANDBOX
 
@@ -43,12 +44,14 @@ esac
 
 # The suite runs its gateways as ServiceAccounts of this namespace.
 gateways=spiffe://cluster.local/ns/ate-e2e-byo-gateway/sa
+# The standalone ext_proc server runs in a namespace of its own.
+extproc=spiffe://cluster.local/ns/ate-e2e-byo-extproc/sa/standalone-extproc
 
 go run ./cmd/ate-setup --kind deploy ate-system \
   --e2e-tuning \
   --no-atenet-router \
   "--sandbox-classes=${classes}" \
   '--credential-provider={"name":"k8s.io"}' \
-  "--ingress-router-extra-spiffe-ids=${gateways}/gateway,${gateways}/gateway-role-only" \
+  "--ingress-router-extra-spiffe-ids=${gateways}/gateway,${gateways}/gateway-role-only,${extproc}" \
   "--atunnel-client-spiffe-id=${gateways}/gateway"
 go run ./cmd/ate-setup --kind deploy demo "${demo}"

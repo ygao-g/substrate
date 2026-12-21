@@ -17,6 +17,8 @@
 # an actor and that each missing piece refuses it. It then runs a copy of
 # atenet-router there and sends ingress tests of the networking suite through
 # it. Runs nightly on main instead of on every PR.
+# The suite also serves an actor through an Envoy that calls a standalone
+# atenet ext_proc server.
 name: byo-ingress-e2e
 on:
   schedule:
@@ -29,6 +31,11 @@ on:
       - '.github/scripts/upgrade-e2e/dump-diagnostics.sh'
       - 'internal/e2e/byoingress/**'
       - 'internal/e2e/ingressrouter.go'
+      - 'internal/e2e/manifest.go'
+      - 'internal/e2e/standalonegateway.go'
+      - 'internal/e2e/statusz.go'
+      - 'internal/e2e/fixtures/standaloneextproc/**'
+      - 'cmd/atenet/internal/router/testdata/standalone-gateway-envoy.golden'
       - 'internal/e2e/fixtures/testserver/gateway.go'
   workflow_dispatch:
 permissions:

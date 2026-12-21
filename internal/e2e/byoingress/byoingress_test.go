@@ -17,6 +17,9 @@
 // namespace. It checks that the gateway reaches an actor, and that each
 // missing piece refuses it.
 //
+// TestEnvoyCallsStandaloneExtProc runs an Envoy in that namespace and a
+// standalone atenet ext_proc server in a second one.
+//
 // The suite expects the install of .github/scripts/byo-ingress-e2e/install.sh.
 // It fails on any other install, so it lives outside internal/e2e/suites.
 // TestProductRouterServesActor runs a copy of atenet-router in the same
