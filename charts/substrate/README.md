@@ -111,12 +111,13 @@ Each component has an `enabled` value: `podcertificateController.enabled`, `ateA
 
 Set `atenetRouter.enabled` or `atenetEgress.enabled` to `false` to leave out the router or the egress gateway, for example to run your own. ate-api-server and ate-controller still expect the gateway's name and identity. With the egress gateway disabled, ate-api-server sends no egress address, so actors have no TCP egress, as with `ate-setup --no-atenet-egress`. Also set `credentialProvider.enabled=false`, because only the egress gateway uses the credential provider.
 
-With a gateway turned off, configure ate-api-server:
+With a gateway turned off, configure ate-api-server and ate-controller:
 
 - `ateApi.defaultEgressGatewayAddress` sends actors to your own egress gateway. The NetworkPolicy of each WorkerPool lets the worker pods reach only the `app: atenet-egress` pods of the release namespace, on ports 443 and 8443, and DNS on port 53. Add a NetworkPolicy that lets the worker pods reach your gateway.
 - `ateApi.extraArgs` sets everything else. The arguments come after the chart's arguments.
 - `--default-egress-gateway-address=` (empty) in `ateApi.extraArgs` turns off the TCP egress of actors while the egress gateway runs.
 - `ateApi.ingressRouterSPIFFEIDs` and `ateApi.egressGatewaySPIFFEIDs` give the gateway role to the identity of your gateway. `[]` gives it to no client, which is the default for a disabled gateway.
+- `ateController.atunnelClientIdentity` names the one identity that each worker admits on actor ingress, for an ingress router that replaces the router of this release. The chart refuses the value while `atenetRouter.enabled` is true. Unset, each worker admits the identity of the router of this release, also when the router is disabled. A change rolls each WorkerPool, and a roll evicts actors. The NetworkPolicy of each WorkerPool admits only the `app: atenet-router` pods of the release namespace, on ports 443 and 8443. Add a NetworkPolicy that lets your router reach the worker pods.
 
 ## Router timeouts
 
@@ -336,6 +337,7 @@ helm template substrate ./charts/substrate --namespace ate-system \
 | ateController.serviceAccount | object | `{"annotations":{},"labels":{}}` | Labels and annotations on the ServiceAccount. |
 | ateController.replicas | int | `1` | Replicas of the Deployment. |
 | ateController.podLabels | object | `{}` | Labels added to the pods. They win over the top-level `podLabels`. |
+| ateController.atunnelClientIdentity | string | `""` | SPIFFE ID of the ingress router that replaces the router of this release. Each worker's atunnel admits only this ID on actor ingress. Set it only with the router of this release disabled. A change rolls each WorkerPool. |
 | ateController.nodeSelector | object | `{}` | Runs the pods only on nodes that have these labels. |
 | ateController.resources | object | `{"limits":{"cpu":"1","memory":"512Mi"},"requests":{"cpu":"50m","memory":"128Mi"}}` | Requests and limits of the container. |
 | credentialProvider.enabled | bool | `true` | Deploy the Kubernetes Secret provider, and route the `k8s.io` credential URIs of the egress gateway to it. |
