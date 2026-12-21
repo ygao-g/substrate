@@ -23,6 +23,7 @@ export REFRESH_GOLDENS=1
 
 go test -count=1 ./cmd/atecontroller/internal/controllers -run '^TestWorkerPodTemplateGolden$'
 go test ./cmd/benchmarking/egress/internal/cmd/actor -run '^TestStatsGolden$'
+go test -count=1 ./cmd/atenet/internal/router -run '^TestStandaloneGatewayEnvoyGolden$'
 
 if [[ "$(id -u)" -eq 0 ]]; then
   go test -count=1 -run '^TestEgressRules$' ./internal/ateworker/actornet
