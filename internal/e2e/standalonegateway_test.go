@@ -114,3 +114,88 @@ func TestRenderStandaloneExtproc(t *testing.T) {
 		})
 	}
 }
+
+// TestRenderEnvoyGateway renders the gateway from the fixture and from the
+// Envoy configuration of the checkout.
+func TestRenderEnvoyGateway(t *testing.T) {
+	t.Parallel()
+	manifest := string(readRepoFile(t, envoyGatewayManifest))
+	config := string(readRepoFile(t, envoyGatewayConfig))
+	gateway := EnvoyGateway{
+		Namespace: "ns", Name: "gateway", ServiceAccount: "gw",
+		Extproc: StandaloneExtproc{Namespace: "server-ns", Name: "extproc", ServiceAccount: "sa"},
+	}
+
+	tests := []struct {
+		name string
+		// manifest and config change the two files of the row. Nil keeps a file.
+		manifest, config func(string) string
+		// wantErr is a part of the error. Empty wants the objects.
+		wantErr string
+	}{
+		{name: "the gateway has its names, its image and the address of the server"},
+		{
+			name:    "a configuration without the address placeholder is refused",
+			config:  func(config string) string { return strings.ReplaceAll(config, "${EXTPROC_ADDRESS}", "127.0.0.1") },
+			wantErr: "${EXTPROC_ADDRESS} 0 times, want 1",
+		},
+		{
+			name:    "a configuration with two server IDs is refused",
+			config:  func(config string) string { return config + "# ${EXTPROC_SPIFFE_ID}\n" },
+			wantErr: "${EXTPROC_SPIFFE_ID} 2 times, want 1",
+		},
+		{
+			name:     "a second Deployment is refused",
+			manifest: func(manifest string) string { return manifest + "---\napiVersion: apps/v1\nkind: Deployment\n" },
+			wantErr:  "2 objects of the kind Deployment",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m, c := manifest, config
+			if tc.manifest != nil {
+				m = tc.manifest(manifest)
+			}
+			if tc.config != nil {
+				c = tc.config(config)
+			}
+			configMap, service, deployment, err := renderEnvoyGateway([]byte(m), []byte(c), gateway, "envoy:1")
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("renderEnvoyGateway() error = %v, want an error with %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("renderEnvoyGateway() error = %v", err)
+			}
+			envoy := configMap.Data["envoy.yaml"]
+			for _, want := range []string{
+				"address: extproc.server-ns.svc.cluster.local\n",
+				"exact: spiffe://cluster.local/ns/server-ns/sa/sa\n",
+			} {
+				if !strings.Contains(envoy, want) {
+					t.Errorf("envoy.yaml lacks %q", want)
+				}
+			}
+			if strings.Contains(envoy, "${") {
+				t.Error("envoy.yaml still holds a placeholder")
+			}
+			if configMap.Namespace != "ns" || configMap.Name != "gateway" || service.Name != "gateway" || service.Spec.Selector["app"] != "gateway" {
+				t.Errorf("ConfigMap %s/%s and Service %s with the selector %v, want the name gateway in ns", configMap.Namespace, configMap.Name, service.Name, service.Spec.Selector)
+			}
+			// 8080 is the port that the suite's requests reach a gateway on.
+			if got := service.Spec.Ports[0].Port; got != 8080 {
+				t.Errorf("Service port = %d, want 8080", got)
+			}
+			pod := deployment.Spec.Template.Spec
+			if pod.ServiceAccountName != "gw" || pod.Containers[0].Image != "envoy:1" {
+				t.Errorf("the gateway Pod runs as %q with the image %q, want gw and envoy:1", pod.ServiceAccountName, pod.Containers[0].Image)
+			}
+			if got := pod.Volumes[0].ConfigMap.Name; got != "gateway" {
+				t.Errorf("the gateway Pod mounts the ConfigMap %q, want gateway", got)
+			}
+		})
+	}
+}

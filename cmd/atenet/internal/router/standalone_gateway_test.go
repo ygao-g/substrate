@@ -16,6 +16,7 @@ package router
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -228,6 +229,7 @@ func TestStandaloneGatewayEnvoyGolden(t *testing.T) {
 // keeps in step with its code.
 const (
 	standaloneExtprocFixturePath = "../../../../internal/e2e/fixtures/standaloneextproc/standalone-extproc.yaml.tmpl"
+	envoyGatewayFixturePath      = "../../../../internal/e2e/fixtures/standaloneextproc/envoy-gateway.yaml.tmpl"
 )
 
 // TestStandaloneExtprocFixtureIsValid checks that the router accepts the
@@ -281,6 +283,28 @@ func TestStandaloneExtprocFixtureIsValid(t *testing.T) {
 	} {
 		if !slices.ContainsFunc(mounts, func(dir string) bool { return strings.HasPrefix(file, dir+"/") }) {
 			t.Errorf("%s=%s is not under any of the mounts %v of the container", flag, file, mounts)
+		}
+	}
+}
+
+// TestEnvoyGatewayFixtureMountsItsFiles checks that the Pod of the e2e Envoy
+// gateway mounts each file that its configuration names.
+func TestEnvoyGatewayFixtureMountsItsFiles(t *testing.T) {
+	containers := findDeployment(t, envoyGatewayFixturePath, "${NAME}").Spec.Template.Spec.Containers
+	if len(containers) != 1 {
+		t.Fatalf("the fixture has %d containers, want 1", len(containers))
+	}
+	var mounts []string
+	for _, m := range containers[0].VolumeMounts {
+		mounts = append(mounts, m.MountPath)
+	}
+	files := regexp.MustCompile(`(?m)^\s*filename: (\S+)$`).FindAllStringSubmatch(string(renderStandaloneGateway(t)), -1)
+	if len(files) == 0 {
+		t.Fatal("the configuration names no file; this test is checking nothing")
+	}
+	for _, match := range files {
+		if !slices.ContainsFunc(mounts, func(dir string) bool { return strings.HasPrefix(match[1], dir+"/") }) {
+			t.Errorf("the configuration reads %s, which is not under any of the mounts %v of the container", match[1], mounts)
 		}
 	}
 }
