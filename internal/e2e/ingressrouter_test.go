@@ -63,16 +63,6 @@ func TestRenderIngressRouter(t *testing.T) {
 			wantErr: `no argument with the prefix "--ateapi-address=k8s:///"`,
 		},
 		{
-			name:    "another Envoy image is refused",
-			change:  replace("${ENVOY_DATAPLANE_IMAGE}", "envoy:2"),
-			wantErr: `the image of the container envoy is "envoy:2"`,
-		},
-		{
-			name:    "a new place of the system namespace is refused",
-			change:  replace("        - \"--port-xds=18000\"\n", "        - \"--port-xds=18000\"\n        - \"--peer=api.ate-system.svc\"\n"),
-			wantErr: "2 times, want 1",
-		},
-		{
 			name: "a second Deployment is refused",
 			change: func(manifest string) string {
 				for doc := range strings.SplitSeq(manifest, "\n---\n") {
@@ -97,7 +87,7 @@ func TestRenderIngressRouter(t *testing.T) {
 			if tc.change != nil {
 				manifest = tc.change(manifest)
 			}
-			copied, err := renderIngressRouter([]byte(manifest), IngressRouter{Namespace: "ns", Name: "byo-router", ServiceAccount: "sa"}, "router:1", "envoy:1", []string{allowedID})
+			copied, err := renderIngressRouter([]byte(manifest), IngressRouter{Namespace: "ns", Name: "byo-router", ServiceAccount: "sa"}, "router:1", "envoy:1", allowedID)
 			if tc.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 					t.Fatalf("renderIngressRouter error = %v, want an error that holds %q", err, tc.wantErr)

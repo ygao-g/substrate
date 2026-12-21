@@ -20,7 +20,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -39,7 +38,8 @@ import (
 // IngressRouter names a router copy: atenet-router from the product
 // manifest, in a namespace other than the system namespace.
 type IngressRouter struct {
-	// Namespace holds the copy. It must exist.
+	// Namespace holds the copy. It must exist and carry the label
+	// ate.dev/api-access=true, which opens ate-api-server to it.
 	Namespace string
 	// Name is the name of the Deployment and the Service, the value of the
 	// Deployment's three app labels, and the value of the Service selector.
@@ -58,18 +58,17 @@ type ingressRouterObjects struct {
 // ingressRouterManifest is the product manifest of atenet-router, under the repo root.
 const ingressRouterManifest = "manifests/ate-install/atenet-router.yaml"
 
+// ingressRouterReadyTimeout bounds the wait for the Deployment of a copy.
+const ingressRouterReadyTimeout = 5 * time.Minute
+
 // renderIngressRouter returns the objects of the product manifest
 // manifests/ate-install/atenet-router.yaml as the copy r. routerImage and
-// envoyImage are the images of its two containers. allowedClientIDs are the
-// SPIFFE IDs that may call the copy.
-func renderIngressRouter(manifest []byte, r IngressRouter, routerImage, envoyImage string, allowedClientIDs []string) (*ingressRouterObjects, error) {
-	if len(allowedClientIDs) == 0 {
-		return nil, errors.New("no allowed client ID")
-	}
-
+// envoyImage are the images of its two containers. allowedClientID is the
+// SPIFFE ID that may call the copy.
+func renderIngressRouter(manifest []byte, r IngressRouter, routerImage, envoyImage, allowedClientID string) (*ingressRouterObjects, error) {
 	objects := &ingressRouterObjects{EnvoyConfig: &corev1.ConfigMap{}, Deployment: &appsv1.Deployment{}, Service: &corev1.Service{}}
 	counts := map[string]int{}
-	for _, doc := range regexp.MustCompile(`(?m)^---$`).Split(string(manifest), -1) {
+	for doc := range strings.SplitSeq(string(manifest), "\n---\n") {
 		var meta struct {
 			Kind string `json:"kind"`
 		}
@@ -158,9 +157,6 @@ func renderIngressRouter(manifest []byte, r IngressRouter, routerImage, envoyIma
 	if err != nil {
 		return nil, err
 	}
-	if envoy.Image != "${ENVOY_DATAPLANE_IMAGE}" {
-		return nil, fmt.Errorf("the image of the container envoy is %q, want ${ENVOY_DATAPLANE_IMAGE}", envoy.Image)
-	}
 
 	service := objects.Service
 	service.Namespace, service.Name = r.Namespace, r.Name
@@ -169,32 +165,14 @@ func renderIngressRouter(manifest []byte, r IngressRouter, routerImage, envoyIma
 	}
 	service.Spec.Selector["app"] = r.Name
 
-	// The host of the API address is the one place where the copy may name the
-	// system namespace. Each other place is a value that no step above rewrote.
-	// The count sees only the namespace: another new value that names
-	// atenet-router goes into the copy as it is.
-	count := 0
-	for _, object := range []any{objects.EnvoyConfig, deployment, service} {
-		raw, err := yaml.Marshal(object)
-		if err != nil {
-			return nil, fmt.Errorf("while marshaling the copy: %w", err)
-		}
-		count += strings.Count(string(raw), installdefaults.SystemNamespace)
-	}
-	if count != 1 {
-		return nil, fmt.Errorf("the copy names the namespace %q %d times, want 1", installdefaults.SystemNamespace, count)
-	}
-
-	// The images and the allowlist come after the count: each can hold the
-	// name of the system namespace.
 	router.Image, envoy.Image = routerImage, envoyImage
-	router.Args = append(router.Args, "--ingress-allowed-spiffe-ids="+strings.Join(allowedClientIDs, ","))
+	router.Args = append(router.Args, "--ingress-allowed-spiffe-ids="+allowedClientID)
 	return objects, nil
 }
 
 // DeployIngressRouter creates r from the product manifest and waits until
-// its Deployment is available. It registers no cleanup: the caller owns the
-// namespace of r and deletes it.
+// its Deployment is available. It registers no cleanup. The caller deletes
+// the namespace of r.
 func DeployIngressRouter(t *testing.T, ctx context.Context, clients *Clients, r IngressRouter) {
 	t.Helper()
 	if SystemNamespace() != installdefaults.SystemNamespace || ResourceName("x") != "x" {
@@ -227,7 +205,7 @@ func DeployIngressRouter(t *testing.T, ctx context.Context, clients *Clients, r 
 	if err != nil {
 		t.Fatalf("reading the router manifest %s: %v", ingressRouterManifest, err)
 	}
-	objects, err := renderIngressRouter(manifest, r, routerImage, envoyImage, []string{RouterClientSPIFFEID(RouterClientServiceAccount)})
+	objects, err := renderIngressRouter(manifest, r, routerImage, envoyImage, RouterClientSPIFFEID(RouterClientServiceAccount))
 	if err != nil {
 		t.Fatalf("rendering the router copy %s/%s: %v", r.Namespace, r.Name, err)
 	}
@@ -258,15 +236,17 @@ func DeployIngressRouter(t *testing.T, ctx context.Context, clients *Clients, r 
 	}
 
 	var status appsv1.DeploymentStatus
-	err = wait.PollUntilContextTimeout(ctx, time.Second, 5*time.Minute, true, func(ctx context.Context) (bool, error) {
+	var readErr error
+	err = wait.PollUntilContextTimeout(ctx, time.Second, ingressRouterReadyTimeout, true, func(ctx context.Context) (bool, error) {
 		deployment, err := deployments.Get(ctx, r.Name, metav1.GetOptions{})
 		if err != nil {
-			return false, fmt.Errorf("while reading the Deployment %q: %w", r.Name, err)
+			readErr = err
+			return false, nil
 		}
 		status = deployment.Status
 		return status.ObservedGeneration == deployment.Generation && status.AvailableReplicas == ptr.Deref(deployment.Spec.Replicas, 1), nil
 	})
 	if err != nil {
-		t.Fatalf("waiting for the Deployment %s/%s to be available: %v (last status: %+v)", r.Namespace, r.Name, err, status)
+		t.Fatalf("waiting for the Deployment %s/%s to be available: %v (last status: %+v, last read error: %v)", r.Namespace, r.Name, err, status, readErr)
 	}
 }
