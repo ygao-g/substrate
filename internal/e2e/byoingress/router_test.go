@@ -46,10 +46,10 @@ import (
 )
 
 const (
+	routerNamespace = "ate-e2e-byo-router"
 	// routerName names the Deployment, the Service and the ServiceAccount of
 	// the router in routerNamespace.
-	routerNamespace = "ate-e2e-byo-router"
-	routerName      = "byo-router"
+	routerName = "byo-router"
 
 	counterBody  = "preserved memory count:"
 	pollInterval = time.Second
@@ -58,20 +58,20 @@ const (
 
 // TestRouterInAnotherNamespaceServesActor runs a copy of atenet-router as the
 // ingress router of an install without atenet-router. It checks that the copy
-// serves an actor and resumes a suspended one.
+// serves a new actor. ate-api-server saves a new actor as suspended, so the
+// first request also makes the copy resume it.
 func TestRouterInAnotherNamespaceServesActor(t *testing.T) {
+	// RouterClient and AdmitIngressRouter read the router from these variables.
+	t.Setenv(e2e.IngressRouterNamespaceEnv, routerNamespace)
+	t.Setenv(e2e.IngressRouterServiceEnv, routerName)
 	ctx := t.Context()
 	clients := e2e.GetClients()
 	k8s := clients.K8s
 	f := e2e.SubstrateCounterFixture()
 
-	if e2e.IngressRouterNamespace() != routerNamespace || e2e.IngressRouterService() != routerName {
-		t.Fatalf("set %s=%s and %s=%s", e2e.IngressRouterNamespaceEnv, routerNamespace, e2e.IngressRouterServiceEnv, routerName)
-	}
-
-	// The test leaves the namespace and the NetworkPolicy in each case: a
-	// later step sends more tests through the router copy. The next run
-	// deletes both at its start.
+	// The test leaves the namespace and the NetworkPolicy in each case, so
+	// that other ingress tests can go through the router copy. The next run
+	// deletes the namespace at its start.
 	newRouterNamespace(t, ctx, k8s)
 	t.Cleanup(func() {
 		if t.Failed() {
@@ -82,13 +82,7 @@ func TestRouterInAnotherNamespaceServesActor(t *testing.T) {
 	if _, err := k8s.CoreV1().ServiceAccounts(routerNamespace).Create(ctx, account, metav1.CreateOptions{}); err != nil {
 		t.Fatalf("creating the ServiceAccount %s/%s: %v", routerNamespace, routerName, err)
 	}
-	policies := k8s.NetworkingV1().NetworkPolicies(f.PoolNamespace)
-	if err := policies.Delete(ctx, e2e.IngressRouterPolicyName, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
-		t.Fatalf("deleting the NetworkPolicy %s/%s of an earlier run: %v", f.PoolNamespace, e2e.IngressRouterPolicyName, err)
-	}
-	if _, err := policies.Create(ctx, e2e.IngressRouterPolicy(f.PoolNamespace, routerNamespace), metav1.CreateOptions{}); err != nil {
-		t.Fatalf("creating the NetworkPolicy %s/%s: %v", f.PoolNamespace, e2e.IngressRouterPolicyName, err)
-	}
+	e2e.AdmitIngressRouter(t, ctx, k8s, f.PoolNamespace)
 	e2e.DeployIngressRouter(t, ctx, clients, e2e.IngressRouter{Namespace: routerNamespace, Name: routerName, ServiceAccount: routerName})
 
 	name := fmt.Sprintf("byo-router-%d", time.Now().UnixNano())
@@ -111,59 +105,31 @@ func TestRouterInAnotherNamespaceServesActor(t *testing.T) {
 	}
 	defer rc.Close()
 	ref := resources.ActorRef{Atespace: f.Atespace, Name: name}
-	// get sends GET / for the actor through the router copy.
-	get := func() (int, string, error) {
+
+	// A NetworkPolicy engine can drop the router copy for seconds after the
+	// policies admit it, so the request is polled.
+	errNoRole := errors.New("status 403")
+	last := "no attempt"
+	err = wait.PollUntilContextTimeout(ctx, pollInterval, pollTimeout, true, func(context.Context) (bool, error) {
 		resp, err := rc.Get(ctx, ref, "/")
 		if err != nil {
-			return 0, "", err
+			last = fmt.Sprintf("error %v", err)
+			return false, nil
 		}
 		defer resp.Body.Close()
 		body, err := io.ReadAll(resp.Body)
-		return resp.StatusCode, string(body), err
-	}
-	wantState := func(step string, want ateapi.ActorState) {
-		t.Helper()
-		got, err := clients.SubstrateAPI.GetActor(ctx, &ateapi.GetActorRequest{Actor: actor})
-		if err != nil || got.GetStatus().GetState() != want {
-			t.Fatalf("%s: actor %s is %v, want %v (GetActor error: %v)", step, ref, got.GetStatus().GetState(), want, err)
-		}
-	}
-
-	// A NetworkPolicy engine can drop the router copy for seconds after the
-	// policies admit it, so the first request is polled.
-	errNoRole := errors.New("status 403")
-	var lastStatus int
-	var lastErr error
-	err = wait.PollUntilContextTimeout(ctx, pollInterval, pollTimeout, true, func(context.Context) (bool, error) {
-		status, body, err := get()
-		if err != nil {
-			lastErr = err
-			return false, nil
-		}
-		lastStatus = status
-		if status == http.StatusForbidden {
+		last = fmt.Sprintf("status %d, body %q, read error %v", resp.StatusCode, body, err)
+		if resp.StatusCode == http.StatusForbidden {
 			return false, errNoRole
 		}
-		return status == http.StatusOK && strings.Contains(body, counterBody), nil
+		return err == nil && resp.StatusCode == http.StatusOK && strings.Contains(string(body), counterBody), nil
 	})
 	if errors.Is(err, errNoRole) {
 		t.Fatal("status 403 through the router copy: its ID lacks the role ingress_router")
 	}
 	if err != nil {
-		t.Fatalf("no 200 through the router copy in %v, last status %d, last error %v", pollTimeout, lastStatus, lastErr)
+		t.Fatalf("no 200 with %q through the router copy in %v, last attempt: %s", counterBody, pollTimeout, last)
 	}
-
-	// A synchronous suspend leaves no snapshot upload that holds the actor.
-	suspend := &ateapi.SuspendActorRequest{Actor: actor, Options: &ateapi.SuspendOptions{Mode: ateapi.DurabilityMode_DURABILITY_MODE_SYNCHRONOUS}}
-	if _, err := e2e.RetryAborted(t, ctx, clients.SubstrateAPI.SuspendActor, suspend); err != nil {
-		t.Fatalf("SuspendActor(%s): %v", ref, err)
-	}
-	wantState("after the suspend", ateapi.ActorState_ACTOR_STATE_SUSPENDED)
-	status, body, err := get()
-	if err != nil || status != http.StatusOK || !strings.Contains(body, counterBody) {
-		t.Fatalf("a suspended actor through the router copy: status %d, body %q, error %v, want 200 with %q", status, body, err, counterBody)
-	}
-	wantState("after the request to the suspended actor", ateapi.ActorState_ACTOR_STATE_RUNNING)
 }
 
 // newRouterNamespace deletes routerNamespace of an earlier run, waits until
@@ -171,7 +137,9 @@ func TestRouterInAnotherNamespaceServesActor(t *testing.T) {
 func newRouterNamespace(t *testing.T, ctx context.Context, k8s kubernetes.Interface) {
 	t.Helper()
 	namespaces := k8s.CoreV1().Namespaces()
-	_ = namespaces.Delete(ctx, routerNamespace, metav1.DeleteOptions{})
+	if err := namespaces.Delete(ctx, routerNamespace, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+		t.Fatalf("deleting the namespace %s of an earlier run: %v", routerNamespace, err)
+	}
 	err := wait.PollUntilContextTimeout(ctx, pollInterval, 3*time.Minute, true, func(ctx context.Context) (bool, error) {
 		_, err := namespaces.Get(ctx, routerNamespace, metav1.GetOptions{})
 		return apierrors.IsNotFound(err), nil

@@ -24,8 +24,10 @@ import (
 	"github.com/google/go-cmp/cmp"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
+	kubefake "k8s.io/client-go/kubernetes/fake"
 	"k8s.io/utils/ptr"
 )
 
@@ -157,8 +159,8 @@ func TestIngressRouterSettings(t *testing.T) {
 		{name: "empty variables give the router of the install", wantNamespace: "ate-system", wantService: "atenet-router"},
 		{
 			name:      "set variables give the router copy",
-			namespace: "ate-e2e-byo-gateway", service: "byo-router",
-			wantNamespace: "ate-e2e-byo-gateway", wantService: "byo-router",
+			namespace: "ate-e2e-byo-router", service: "byo-router",
+			wantNamespace: "ate-e2e-byo-router", wantService: "byo-router",
 		},
 	}
 	for _, tc := range tests {
@@ -167,18 +169,17 @@ func TestIngressRouterSettings(t *testing.T) {
 			t.Setenv(ResourcePrefixEnv, "")
 			t.Setenv(IngressRouterNamespaceEnv, tc.namespace)
 			t.Setenv(IngressRouterServiceEnv, tc.service)
-			if got := IngressRouterNamespace(); got != tc.wantNamespace {
-				t.Errorf("IngressRouterNamespace() = %q, want %q", got, tc.wantNamespace)
+			if got := ingressRouterNamespace(); got != tc.wantNamespace {
+				t.Errorf("ingressRouterNamespace() = %q, want %q", got, tc.wantNamespace)
 			}
-			if got := IngressRouterService(); got != tc.wantService {
-				t.Errorf("IngressRouterService() = %q, want %q", got, tc.wantService)
+			if got := ingressRouterService(); got != tc.wantService {
+				t.Errorf("ingressRouterService() = %q, want %q", got, tc.wantService)
 			}
 		})
 	}
 }
 
-func TestIngressRouterPolicy(t *testing.T) {
-	t.Parallel()
+func TestAdmitIngressRouter(t *testing.T) {
 	port := func(number int32) networkingv1.NetworkPolicyPort {
 		return networkingv1.NetworkPolicyPort{Protocol: ptr.To(corev1.ProtocolTCP), Port: ptr.To(intstr.FromInt32(number))}
 	}
@@ -193,7 +194,41 @@ func TestIngressRouterPolicy(t *testing.T) {
 			}},
 		},
 	}
-	if diff := cmp.Diff(want, IngressRouterPolicy("pool", "router")); diff != "" {
-		t.Errorf("IngressRouterPolicy(pool, router) differs (-want +got):\n%s", diff)
+	tests := []struct {
+		name            string
+		routerNamespace string
+		existing        bool
+		wantPolicy      bool
+	}{
+		{name: "the router of the install gets no policy"},
+		{name: "a router of another namespace gets the policy", routerNamespace: "router", wantPolicy: true},
+		{name: "an existing policy stays", routerNamespace: "router", existing: true, wantPolicy: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(SystemNamespaceEnv, "")
+			t.Setenv(IngressRouterNamespaceEnv, tc.routerNamespace)
+			cs := kubefake.NewSimpleClientset()
+			policies := cs.NetworkingV1().NetworkPolicies("pool")
+			if tc.existing {
+				if _, err := policies.Create(t.Context(), want.DeepCopy(), metav1.CreateOptions{}); err != nil {
+					t.Fatalf("creating the existing policy: %v", err)
+				}
+			}
+			AdmitIngressRouter(t, t.Context(), cs, "pool")
+			got, err := policies.Get(t.Context(), "e2e-ingress-router", metav1.GetOptions{})
+			if !tc.wantPolicy {
+				if !apierrors.IsNotFound(err) {
+					t.Fatalf("Get of the policy: error = %v, want NotFound", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Get of the policy: %v", err)
+			}
+			if diff := cmp.Diff(want.Spec, got.Spec); diff != "" {
+				t.Errorf("the policy spec differs (-want +got):\n%s", diff)
+			}
+		})
 	}
 }
