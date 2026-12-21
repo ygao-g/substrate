@@ -472,10 +472,6 @@ func TestLoadAtunnelClientSPIFFEID(t *testing.T) {
 			if cfg.AtunnelClientSPIFFEID != tc.want {
 				t.Errorf("AtunnelClientSPIFFEID = %q, want %q", cfg.AtunnelClientSPIFFEID, tc.want)
 			}
-			got, exported := scriptEnvMap(t, cfg)[env]
-			if exported != (tc.want != "") || got != tc.want {
-				t.Errorf("ScriptEnv() %s = %q (exported %v), want %q", env, got, exported, tc.want)
-			}
 		})
 	}
 }

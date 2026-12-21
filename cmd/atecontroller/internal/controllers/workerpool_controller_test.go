@@ -93,8 +93,7 @@ func TestMain(m *testing.M) {
 		Scheme:    mgr.GetScheme(),
 		Recorder:  mgr.GetEventRecorder("workerpool-controller"),
 		APIReader: mgr.GetAPIReader(),
-		// No default gives this ID. A reconciler that ignores AtunnelClientID
-		// fails TestWorkerPoolCreatesDeployment.
+		// Not the ID of a default install.
 		AtunnelClientID: reconcilerClientID,
 	}).SetupWithManager(mgr); err != nil {
 		fmt.Fprintf(os.Stderr, "controller setup failed: %v\n", err)

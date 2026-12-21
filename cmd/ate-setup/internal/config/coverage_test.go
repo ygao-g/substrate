@@ -56,8 +56,7 @@ func TestEveryConfigFieldIsFedBySomeSetting(t *testing.T) {
 	// zero by coincidence.
 	env := map[string]string{}
 	for _, s := range All() {
-		// The setting conflicts with an installed atenet-router, which the
-		// fixture keeps.
+		// See notFromASetting.
 		if s.Key == "atecontroller.atunnelClientSPIFFEID" {
 			continue
 		}

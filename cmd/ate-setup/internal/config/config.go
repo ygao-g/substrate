@@ -518,9 +518,6 @@ var kindUnsetVars = []string{
 // --ingress-router-extra-spiffe-ids.
 const ingressRouterExtraSPIFFEIDsEnv = "ATE_INGRESS_ROUTER_EXTRA_SPIFFE_IDS"
 
-// atunnelClientSPIFFEIDEnv is the variable of --atunnel-client-spiffe-id.
-const atunnelClientSPIFFEIDEnv = "ATE_ATUNNEL_CLIENT_SPIFFE_ID"
-
 // ScriptEnv returns the environment for the shell scripts ate-setup still
 // delegates to (the benchmark and micro-VM helpers).
 //
@@ -612,10 +609,6 @@ func (c *Config) ScriptEnv() []string {
 	delete(merged, ingressRouterExtraSPIFFEIDsEnv)
 	if len(c.IngressRouterExtraSPIFFEIDs) > 0 {
 		merged[ingressRouterExtraSPIFFEIDsEnv] = strings.Join(c.IngressRouterExtraSPIFFEIDs, ",")
-	}
-	delete(merged, atunnelClientSPIFFEIDEnv)
-	if c.AtunnelClientSPIFFEID != "" {
-		merged[atunnelClientSPIFFEIDEnv] = c.AtunnelClientSPIFFEID
 	}
 	if c.AdditionalEgressExtprocService != "" {
 		merged["ATE_ADDITIONAL_EGRESS_EXTPROC_SERVICE"] = c.AdditionalEgressExtprocService
