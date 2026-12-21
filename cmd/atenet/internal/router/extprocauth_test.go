@@ -16,6 +16,7 @@ package router
 
 import (
 	"context"
+	"crypto/tls"
 	"net"
 	"os"
 	"path/filepath"
@@ -84,6 +85,9 @@ func TestExtprocServerCreds(t *testing.T) {
 	certFile := ca.writeBundle(t, dir, "server.pem", testExtprocServerID)
 	clientCAFile := writeTestPool(t, dir, "client-ca.pem", ca, foreignCA)
 	listed := []string{testPEPID, testSecondPEPID, testForeignPEPID}
+	// An Envoy cluster with default TLS settings stops at TLS 1.2.
+	tls12 := ca.clientTLSConfig(t, testPEPID, ca, testExtprocServerID)
+	tls12.MinVersion, tls12.MaxVersion = tls.VersionTLS12, tls.VersionTLS12
 
 	tests := []struct {
 		name    string
@@ -135,6 +139,12 @@ func TestExtprocServerCreds(t *testing.T) {
 			allowed:    listed,
 			creds:      insecure.NewCredentials(),
 			wantReason: "first record does not look like a TLS handshake",
+		},
+		{
+			name:       "listed ID, client stops at TLS 1.2",
+			allowed:    listed,
+			creds:      credentials.NewTLS(tls12),
+			wantReason: "client offered only unsupported versions",
 		},
 		{
 			name:       "empty list, any ID",

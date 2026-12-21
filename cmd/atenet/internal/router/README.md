@@ -23,6 +23,9 @@ Router has several responsibilities:
     least `--parked-request-budget` plus 5s (10s by default), and a limit on
     concurrent ext_proc requests of at least `--extproc-max-requests` (by
     default twice `--parked-request-max`, minimum 1024).
+  * The server accepts only TLS 1.3, with the ALPN protocol `h2`. An Envoy
+    cluster stops at TLS 1.2 by default, so its TLS context needs
+    `tls_maximum_protocol_version: TLSv1_3`.
   * The server closes each connection after about 10 minutes, so the gateway
     redials and is checked again. A stream that is open then gets the time of
     `--drain-timeout` to finish.
