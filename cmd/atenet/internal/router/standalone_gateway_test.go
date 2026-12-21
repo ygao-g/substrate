@@ -16,6 +16,7 @@ package router
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -27,6 +28,7 @@ import (
 	hcmv3 "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/network/http_connection_manager/v3"
 	tlsv3 "github.com/envoyproxy/go-control-plane/envoy/extensions/transport_sockets/tls/v3"
 	matcherv3 "github.com/envoyproxy/go-control-plane/envoy/type/matcher/v3"
+	"github.com/spf13/pflag"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protopath"
@@ -218,6 +220,67 @@ func TestStandaloneGatewayEnvoyGolden(t *testing.T) {
 	for _, placeholder := range []string{standaloneGatewayExtprocAddress, standaloneGatewayExtprocID} {
 		if count := strings.Count(string(want), placeholder); count != 1 {
 			t.Errorf("%s holds %s %d times, want 1", standaloneGatewayGolden, placeholder, count)
+		}
+	}
+}
+
+// The fixtures of the e2e suite internal/e2e/byoingress that this package
+// keeps in step with its code.
+const (
+	standaloneExtprocFixturePath = "../../../../internal/e2e/fixtures/standaloneextproc/standalone-extproc.yaml.tmpl"
+)
+
+// TestStandaloneExtprocFixtureIsValid checks that the router accepts the
+// flags of the e2e fixture of a standalone server. A flag that the binary
+// drops or a new startup check would otherwise show only as a server that
+// does not start in the e2e cluster.
+func TestStandaloneExtprocFixtureIsValid(t *testing.T) {
+	containers := findDeployment(t, standaloneExtprocFixturePath, "${NAME}").Spec.Template.Spec.Containers
+	if len(containers) != 1 {
+		t.Fatalf("the fixture has %d containers, want 1: a standalone server has no proxy in its Pod", len(containers))
+	}
+	container := containers[0]
+	if len(container.Args) == 0 || container.Args[0] != "router" {
+		t.Fatalf("the args of the fixture are %v; they should invoke the router subcommand", container.Args)
+	}
+	fill := strings.NewReplacer(
+		"${NAMESPACE}", "test",
+		"${ALLOWED_CALLER_IDS}", "spiffe://cluster.local/ns/test/sa/gateway",
+		"${ATEAPI_ADDRESS}", "dns:///api.ate-system.svc:443",
+	)
+	var args []string
+	for _, arg := range container.Args[1:] {
+		args = append(args, fill.Replace(arg))
+	}
+
+	var cfg routerConfig
+	fs := pflag.NewFlagSet("router", pflag.ContinueOnError)
+	bindRouterFlags(fs, &cfg)
+	if err := fs.Parse(args); err != nil {
+		t.Fatalf("the flags of the fixture are not ones the binary accepts: %v", err)
+	}
+	if err := cfg.validate(); err != nil {
+		t.Fatalf("the router would refuse the flags of the fixture: %v", err)
+	}
+	if got := cfg.atenetRouter(); got != atenetRouterStandalone {
+		t.Errorf("the fixture runs the dataplane %q, want %q", got, atenetRouterStandalone)
+	}
+	// A gateway in another Pod does not reach a loopback address.
+	if cfg.ExtprocAddr != "" {
+		t.Errorf("--extproc-address=%q, want an empty value, which binds each interface", cfg.ExtprocAddr)
+	}
+	var mounts []string
+	for _, m := range container.VolumeMounts {
+		mounts = append(mounts, m.MountPath)
+	}
+	for flag, file := range map[string]string{
+		"--extproc-credential-bundle": cfg.ExtprocAuth.CredentialBundle,
+		"--extproc-client-ca-file":    cfg.ExtprocAuth.ClientCAFile,
+		"--ateapi-ca-file":            cfg.Auth.AteapiCAFile,
+		"--ateapi-client-cert":        cfg.Auth.AteapiClientCertPath,
+	} {
+		if !slices.ContainsFunc(mounts, func(dir string) bool { return strings.HasPrefix(file, dir+"/") }) {
+			t.Errorf("%s=%s is not under any of the mounts %v of the container", flag, file, mounts)
 		}
 	}
 }
