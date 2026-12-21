@@ -22,6 +22,7 @@ import (
 
 	"github.com/go-logr/logr"
 	"github.com/spf13/pflag"
+	"github.com/spiffe/go-spiffe/v2/spiffeid"
 	"go.ate.dev/substrate/api/ateapi/v1"
 	atev1 "go.ate.dev/substrate/api/infra/k8s/ate/v1"
 	"go.ate.dev/substrate/cmd/atecontroller/internal/controllers"
@@ -91,7 +92,9 @@ var (
 		"Metrics exporter set on worker pods, with OTEL_METRICS_EXPORTER's values. Empty keeps the ateworker binary's otlp default. Defaults to the controller's ATE_WORKER_OTEL_METRICS_EXPORTER, not its own OTEL_METRICS_EXPORTER.")
 
 	ateletServiceAccount = pflag.String("atelet-service-account", installdefaults.AteletServiceAccount, "ServiceAccount atelet runs as. It is the service-account segment of the SPIFFE ID each worker's atunnel expects on the credential broker, so it has to match what the deployment actually creates.")
-	routerServiceAccount = pflag.String("router-service-account", installdefaults.RouterServiceAccount, "ServiceAccount atenet-router runs as. It is the service-account segment of the SPIFFE ID each worker's atunnel accepts on actor ingress, so it has to match what the deployment actually creates.")
+	routerServiceAccount = pflag.String("router-service-account", installdefaults.RouterServiceAccount, "ServiceAccount atenet-router runs as. It is the service-account segment of the SPIFFE ID each worker's atunnel accepts on actor ingress, so it has to match what the deployment actually creates. Not used when --atunnel-client-identity is set.")
+
+	atunnelClientIdentity = pflag.String("atunnel-client-identity", "", "SPIFFE ID each worker's atunnel admits on actor ingress, in place of the ID that --router-service-account gives. Set it for an ingress router that replaces atenet-router. A change rolls every WorkerPool.")
 
 	ateapiCAFile     = pflag.String("ateapi-ca-file", ateapiauth.DefaultServiceAccountCAFile, "PEM file with CAs trusted to verify the ateapi server cert.")
 	ateapiServerName = pflag.String("ateapi-server-name", "", "SNI / hostname expected on the ateapi server cert. Optional.")
@@ -259,6 +262,11 @@ func main() {
 	}
 
 	systemNamespace := installdefaults.NamespaceFromPodEnv()
+	clientID, err := atunnelClientID(*atunnelClientIdentity, systemNamespace, *routerServiceAccount)
+	if err != nil {
+		setupLog.Error(err, "invalid flag", "flag", "--atunnel-client-identity")
+		os.Exit(1)
+	}
 	mgr, err := ctrl.NewManager(k8sConfig, managerOptions(*watchNamespace, systemNamespace, servePull))
 	if err != nil {
 		setupLog.Error(err, "unable to start manager")
@@ -283,7 +291,7 @@ func main() {
 		},
 		SystemNamespace:      systemNamespace,
 		AteletServiceAccount: *ateletServiceAccount,
-		RouterServiceAccount: *routerServiceAccount,
+		AtunnelClientID:      clientID,
 		DNSEgressPolicy:      *dnsEgressPolicy,
 		PreviewGates:         previewGates.Enabled(),
 		Recorder:             mgr.GetEventRecorder("workerpool-controller"),
@@ -365,6 +373,19 @@ func main() {
 		setupLog.Error(err, "problem running manager")
 		os.Exit(1)
 	}
+}
+
+// atunnelClientID returns the SPIFFE ID each worker's atunnel admits on
+// actor ingress: identity if set, or the ID of routerServiceAccount in
+// namespace.
+func atunnelClientID(identity, namespace, routerServiceAccount string) (string, error) {
+	if identity == "" {
+		return installdefaults.SPIFFEID(namespace, routerServiceAccount), nil
+	}
+	if _, err := spiffeid.FromString(identity); err != nil {
+		return "", fmt.Errorf("%q is not a SPIFFE ID: %w", identity, err)
+	}
+	return identity, nil
 }
 
 func loadFlagsFromEnv() error {
