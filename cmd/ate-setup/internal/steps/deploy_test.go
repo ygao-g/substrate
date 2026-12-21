@@ -24,6 +24,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -737,41 +738,97 @@ func TestDeployAppliesStorageConfigBeforeOtelOverride(t *testing.T) {
 	}
 }
 
-// deploy ate-controller passes ate-controller the one client that workers
-// admit on actor ingress, as deploy ate-system does.
-func TestDeployAteControllerSetsAtunnelClientID(t *testing.T) {
-	const flag = "--atunnel-client-identity="
-	const id = "spiffe://cluster.local/ns/a/sa/a"
-	stop := errors.New("stop at the ate-controller Deployment")
+// fakeInstallEnv returns an Env on fake clients on which DeployAteSystem,
+// DeployAteAPIServer and DeployAteController run to their end, and the
+// arguments of the first container of each Deployment that a deploy applies.
+func fakeInstallEnv(t *testing.T, cfg *config.Config) (*Env, map[string][]string) {
+	t.Helper()
 	src := images.Source{Repo: "example.com/substrate", Tag: "v1.2.3"}
-	e := &Env{Cfg: &config.Config{Root: repoRoot(t), Kind: true, Images: src, NoAtenetRouter: true, AtunnelClientSPIFFEID: id}}
-	e.resolver = images.NewPrebuilt(src, func(context.Context, string) (string, error) {
-		return "sha256:2222222222222222222222222222222222222222222222222222222222222222", nil
-	})
+	cfg.Root, cfg.Kind, cfg.Images = repoRoot(t), true, src
+	cfg.SnapshotLocation = "gs://bucket/"
+	cfg.ActorJWTAlgorithm = "ES256"
+	cfg.CredentialProviderJSON = `{"name":"k8s.io"}`
+	// The bundled database needs a server for its setup.
+	cfg.PostgresReadWriteConnectionString = "postgresql://rw@db.example.com:5432/ate"
+	cfg.PostgresOwnerConnectionString = "postgresql://owner@db.example.com:5432/ate"
+	e := &Env{Cfg: cfg, resolver: images.NewPrebuilt(src, func(context.Context, string) (string, error) {
+		return "sha256:" + strings.Repeat("2", 64), nil
+	})}
+
+	// The deploys wait for each CRD, trust bundle and workload.
+	var dyn []runtime.Object
 	crds, err := e.generatedCRDs()
 	if err != nil {
 		t.Fatalf("generatedCRDs() error = %v", err)
 	}
-	// DeployCRDs waits for each CRD to be served.
-	var dyn []runtime.Object
 	for _, crd := range crds {
-		established := []any{map[string]any{"type": "Established", "status": "True"}}
-		if err := unstructured.SetNestedSlice(crd.Object, established, "status", "conditions"); err != nil {
-			t.Fatal(err)
+		crd = crd.DeepCopy()
+		established := map[string]any{"type": "Established", "status": "True"}
+		if err := unstructured.SetNestedSlice(crd.Object, []any{established}, "status", "conditions"); err != nil {
+			t.Fatalf("SetNestedSlice() error = %v", err)
 		}
 		dyn = append(dyn, crd)
 	}
-	k, dc := fakeDeleteKube(t, []runtime.Object{&corev1.Namespace{
-		ObjectMeta: metav1.ObjectMeta{Name: NamespaceAteSystem},
-		Status:     corev1.NamespaceStatus{Phase: corev1.NamespaceActive},
-	}}, dyn)
-	e.Kube = k
-	// The fake dynamic client has no server-side apply, so read the
-	// arguments off the apply request.
-	var args []string
+	for _, name := range trustBundleNames {
+		bundle := &unstructured.Unstructured{}
+		bundle.SetAPIVersion("certificates.k8s.io/v1beta1")
+		bundle.SetKind("ClusterTrustBundle")
+		bundle.SetName(name)
+		dyn = append(dyn, bundle)
+	}
+	typed := []runtime.Object{
+		&corev1.Namespace{
+			ObjectMeta: metav1.ObjectMeta{Name: NamespaceAteSystem},
+			Status:     corev1.NamespaceStatus{Phase: corev1.NamespaceActive},
+		},
+		&appsv1.DaemonSet{ObjectMeta: metav1.ObjectMeta{Namespace: NamespaceAteSystem, Name: "atelet"}},
+	}
+	for name, namespace := range map[string]string{
+		"podcertificate-controller": NamespacePodCert,
+		"ate-api-server":            NamespaceAteSystem,
+		"ate-idp-server":            NamespaceAteSystem,
+		"ate-controller":            NamespaceAteSystem,
+		"atenet-router":             NamespaceAteSystem,
+		"atenet-egress":             NamespaceAteSystem,
+		"k8s-credential-provider":   NamespaceAteSystem,
+	} {
+		typed = append(typed, &appsv1.Deployment{
+			ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
+			Status:     appsv1.DeploymentStatus{Replicas: 1, UpdatedReplicas: 1, AvailableReplicas: 1},
+		})
+	}
+	k, dc := fakeDeleteKube(t, typed, dyn)
+	cs := k.Typed.(*fake.Clientset)
+	serve := func(groupVersion string, namespaced bool, kinds map[string]string) {
+		list := &metav1.APIResourceList{GroupVersion: groupVersion}
+		for _, served := range cs.Fake.Resources {
+			if served.GroupVersion == groupVersion {
+				list = served
+			}
+		}
+		if len(list.APIResources) == 0 {
+			cs.Fake.Resources = append(cs.Fake.Resources, list)
+		}
+		for resource, kind := range kinds {
+			list.APIResources = append(list.APIResources, metav1.APIResource{Name: resource, Kind: kind, Namespaced: namespaced})
+		}
+	}
+	serve("v1", true, map[string]string{"persistentvolumeclaims": "PersistentVolumeClaim", "resourcequotas": "ResourceQuota"})
+	serve("apps/v1", true, map[string]string{"daemonsets": "DaemonSet"})
+	serve("batch/v1", true, map[string]string{"jobs": "Job"})
+	serve("policy/v1", true, map[string]string{"poddisruptionbudgets": "PodDisruptionBudget"})
+	serve("ate.dev/v1", false, map[string]string{"sandboxconfigs": "SandboxConfig"})
+	serve("certificates.k8s.io/v1beta1", false, map[string]string{"clustertrustbundles": "ClusterTrustBundle"})
+	serve("admissionregistration.k8s.io/v1", false, map[string]string{
+		"validatingadmissionpolicies":       "ValidatingAdmissionPolicy",
+		"validatingadmissionpolicybindings": "ValidatingAdmissionPolicyBinding",
+	})
+	// The fake dynamic client cannot apply, so read the arguments off each
+	// apply request.
+	args := map[string][]string{}
 	dc.PrependReactor("patch", "*", func(action ktesting.Action) (bool, runtime.Object, error) {
 		p := action.(ktesting.PatchAction)
-		if p.GetResource().Resource != "deployments" || p.GetName() != "ate-controller" {
+		if p.GetResource().Resource != "deployments" {
 			return true, nil, nil
 		}
 		dep := &unstructured.Unstructured{}
@@ -779,19 +836,107 @@ func TestDeployAteControllerSetsAtunnelClientID(t *testing.T) {
 			return true, nil, err
 		}
 		containers, _, _ := unstructured.NestedSlice(dep.Object, "spec", "template", "spec", "containers")
-		args, _, _ = unstructured.NestedStringSlice(containers[0].(map[string]any), "args")
-		return true, nil, stop
+		args[p.GetName()], _, _ = unstructured.NestedStringSlice(containers[0].(map[string]any), "args")
+		return true, nil, nil
 	})
-	if err := e.DeployAteController(t.Context()); !errors.Is(err, stop) {
-		t.Fatalf("DeployAteController() error = %v, want %v", err, stop)
+	e.Kube = k
+	return e, args
+}
+
+// Each deploy that applies ate-api-server or ate-controller passes the IDs of
+// the ingress router that replaces atenet-router, each to its own component.
+func TestDeploysPassIngressRouterIDs(t *testing.T) {
+	t.Parallel()
+	const (
+		router     = "spiffe://cluster.local/ns/ate-system/sa/atenet-router"
+		roleID     = "spiffe://cluster.local/ns/a/sa/ext-proc"
+		clientID   = "spiffe://cluster.local/ns/b/sa/proxy"
+		roleFlag   = "--ingress-router-spiffe-id="
+		clientFlag = "--atunnel-client-identity="
+	)
+	// gvisor alone: the microvm class downloads its guest assets into Root.
+	system := func(e *Env) error {
+		return e.DeployAteSystem(t.Context(), DeployOptions{SetupCSI: "none", SandboxClasses: "gvisor"})
 	}
-	var got []string
-	for _, arg := range args {
-		if strings.HasPrefix(arg, flag) {
-			got = append(got, arg)
-		}
-	}
-	if want := []string{flag + id}; !slices.Equal(got, want) {
-		t.Errorf("ate-controller client identity args = %q, want %q", got, want)
+	apiserver := func(e *Env) error { return e.DeployAteAPIServer(t.Context()) }
+	controller := func(e *Env) error { return e.DeployAteController(t.Context()) }
+	for _, tc := range []struct {
+		name   string
+		deploy func(*Env) error
+		cfg    config.Config
+		// want holds the arguments of each applied Deployment that start
+		// with the flag of that component.
+		want map[string][]string
+	}{
+		{
+			name: "deploy ate-system without the settings passes neither flag", deploy: system,
+			want: map[string][]string{"ate-api-server": nil, "ate-controller": nil},
+		},
+		{
+			name: "deploy ate-system passes the role IDs", deploy: system,
+			cfg: config.Config{IngressRouterExtraSPIFFEIDs: []string{roleID}},
+			want: map[string][]string{
+				"ate-api-server": {roleFlag + router, roleFlag + roleID},
+				"ate-controller": nil,
+			},
+		},
+		{
+			name: "deploy apiserver passes the role IDs", deploy: apiserver,
+			cfg:  config.Config{IngressRouterExtraSPIFFEIDs: []string{roleID}},
+			want: map[string][]string{"ate-api-server": {roleFlag + router, roleFlag + roleID}},
+		},
+		{
+			name: "deploy ate-system without atenet-router passes the role ID and the client ID", deploy: system,
+			cfg: config.Config{
+				NoAtenetRouter:              true,
+				IngressRouterExtraSPIFFEIDs: []string{roleID},
+				AtunnelClientSPIFFEID:       clientID,
+			},
+			want: map[string][]string{
+				"ate-api-server": {roleFlag + roleID},
+				"ate-controller": {clientFlag + clientID},
+			},
+		},
+		{
+			name: "deploy ate-system without atenet-router and the settings passes only an empty role ID", deploy: system,
+			cfg: config.Config{NoAtenetRouter: true},
+			// Without the setting ate-setup appends nothing, so the worker
+			// pod template does not change.
+			want: map[string][]string{"ate-api-server": {roleFlag}, "ate-controller": nil},
+		},
+		{
+			name: "deploy apiserver without atenet-router passes the role ID", deploy: apiserver,
+			cfg:  config.Config{NoAtenetRouter: true, IngressRouterExtraSPIFFEIDs: []string{roleID}},
+			want: map[string][]string{"ate-api-server": {roleFlag + roleID}},
+		},
+		{
+			name: "deploy ate-controller without atenet-router passes the client ID", deploy: controller,
+			cfg:  config.Config{NoAtenetRouter: true, AtunnelClientSPIFFEID: clientID},
+			want: map[string][]string{"ate-controller": {clientFlag + clientID}},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			e, args := fakeInstallEnv(t, &tc.cfg)
+			if err := tc.deploy(e); err != nil {
+				t.Fatalf("deploy error = %v", err)
+			}
+			for deployment, want := range tc.want {
+				applied, ok := args[deployment]
+				if !ok {
+					t.Errorf("the deploy did not apply deployments/%s", deployment)
+					continue
+				}
+				var got []string
+				for _, arg := range applied {
+					if strings.HasPrefix(arg, roleFlag) || strings.HasPrefix(arg, clientFlag) {
+						got = append(got, arg)
+					}
+				}
+				if !slices.Equal(got, want) {
+					t.Errorf("deployments/%s ingress ID arguments = %q, want %q", deployment, got, want)
+				}
+			}
+		})
 	}
 }
