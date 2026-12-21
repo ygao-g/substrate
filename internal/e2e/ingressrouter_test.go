@@ -15,8 +15,6 @@
 package e2e
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -33,15 +31,7 @@ import (
 // checkout, so a change of that manifest that the helper cannot follow fails here.
 func TestRenderIngressRouter(t *testing.T) {
 	t.Parallel()
-	root, err := FindRepoRoot()
-	if err != nil {
-		t.Fatalf("FindRepoRoot: %v", err)
-	}
-	raw, err := os.ReadFile(filepath.Join(root, ingressRouterManifest))
-	if err != nil {
-		t.Fatalf("reading the router manifest %s: %v", ingressRouterManifest, err)
-	}
-	manifest := string(raw)
+	manifest := string(readRepoFile(t, ingressRouterManifest))
 
 	const allowedID = "spiffe://cluster.local/ns/client/sa/client"
 	replace := func(old, replacement string) func(string) string {
