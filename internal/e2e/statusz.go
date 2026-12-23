@@ -43,6 +43,13 @@ type StatuszClient struct {
 // NewStatuszClient establishes a port-forward to the router's status port.
 // Call Close to tear it down.
 func NewStatuszClient(ctx context.Context) (*StatuszClient, error) {
+	return NewStatuszClientFor(ctx, SystemNamespace(), ResourceName("atenet-router"))
+}
+
+// NewStatuszClientFor establishes a port-forward to the status port of an
+// atenet router behind the Service namespace/service. Call Close to tear it
+// down.
+func NewStatuszClientFor(ctx context.Context, namespace, service string) (*StatuszClient, error) {
 	config, err := ateclient.LoadKubeConfig(KubeConfig, KubeContext)
 	if err != nil {
 		return nil, fmt.Errorf("loading kubeconfig: %w", err)
@@ -52,7 +59,7 @@ func NewStatuszClient(ctx context.Context) (*StatuszClient, error) {
 		return nil, fmt.Errorf("creating k8s client: %w", err)
 	}
 
-	localPort, stop, err := portforward.ServicePodPortForward(ctx, config, clientset, SystemNamespace(), ResourceName("atenet-router"), routerStatusPort)
+	localPort, stop, err := portforward.ServicePodPortForward(ctx, config, clientset, namespace, service, routerStatusPort)
 	if err != nil {
 		return nil, err
 	}
