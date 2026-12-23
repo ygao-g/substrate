@@ -1,0 +1,128 @@
+# Copyright 2026 The Agent Substrate Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# A standalone atenet ext_proc server: atenet router with --dataplane=standalone
+# and no proxy in its Pod. e2e.DeployStandaloneExtproc renders this; see
+# internal/e2e/standalonegateway.go for each placeholder.
+#
+# The ID of the ServiceAccount needs the role ingress_router, and a
+# NetworkPolicy must admit the Pod to ate-api-server.
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: ${NAME}
+  namespace: ${NAMESPACE}
+spec:
+  selector:
+    app: ${NAME}
+  ports:
+  - name: extproc
+    port: 50051
+    targetPort: extproc
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ${NAME}
+  namespace: ${NAMESPACE}
+  labels:
+    app: ${NAME}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ${NAME}
+  template:
+    metadata:
+      labels:
+        app: ${NAME}
+    spec:
+      serviceAccountName: ${SERVICE_ACCOUNT}
+      # The ext_proc drain (20s at the defaults), then the flush of the
+      # telemetry providers.
+      terminationGracePeriodSeconds: 60
+      containers:
+      - name: atenet
+        image: ${IMAGE}
+        args:
+        - router
+        - --mode=ingress
+        - --dataplane=standalone
+        - --namespace=${NAMESPACE}
+        # Empty binds each interface. The default is loopback, which no other
+        # Pod reaches.
+        - --extproc-address=
+        - --port-extproc=50051
+        - --extproc-credential-bundle=/run/podidentity.podcert.ate.dev/credential-bundle.pem
+        - --extproc-client-ca-file=/run/podidentity.podcert.ate.dev/trust-bundle.pem
+        - --extproc-allowed-spiffe-ids=${ALLOWED_CALLER_IDS}
+        # The k8s resolver of the default address needs a Role in the system
+        # namespace. DNS needs none.
+        - --ateapi-address=${ATEAPI_ADDRESS}
+        - --ateapi-ca-file=/run/servicedns-ca/trust-bundle.pem
+        - --ateapi-client-cert=/run/podidentity.podcert.ate.dev/credential-bundle.pem
+        # No delay before the ext_proc drain, so that the drain starts while
+        # the server still holds a request that a test parked. The default of
+        # 13s covers the propagation of Service endpoints.
+        - --drain-delay=0s
+        # The preview gates of the install.
+        - ${PREVIEW_ARG}
+        securityContext:
+          allowPrivilegeEscalation: false
+          runAsNonRoot: true
+          capabilities:
+            drop:
+            - ALL
+        ports:
+        - name: extproc
+          containerPort: 50051
+        - name: health
+          containerPort: 9091
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: health
+          periodSeconds: 2
+          failureThreshold: 3
+        volumeMounts:
+        - name: podidentity
+          mountPath: /run/podidentity.podcert.ate.dev
+          readOnly: true
+        - name: servicedns-ca
+          mountPath: /run/servicedns-ca
+          readOnly: true
+      volumes:
+      - name: podidentity
+        projected:
+          sources:
+          - podCertificate:
+              signerName: podidentity.podcert.ate.dev/identity
+              keyType: ECDSAP256
+              credentialBundlePath: credential-bundle.pem
+          - clusterTrustBundle:
+              signerName: podidentity.podcert.ate.dev/identity
+              labelSelector:
+                matchLabels:
+                  podcert.ate.dev/canarying: live
+              path: trust-bundle.pem
+      - name: servicedns-ca
+        projected:
+          sources:
+          - clusterTrustBundle:
+              signerName: servicedns.podcert.ate.dev/identity
+              labelSelector:
+                matchLabels:
+                  podcert.ate.dev/canarying: live
+              path: trust-bundle.pem

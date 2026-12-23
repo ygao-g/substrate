@@ -1,0 +1,107 @@
+# Copyright 2026 The Agent Substrate Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# An Envoy gateway that calls a standalone atenet ext_proc server in another
+# Pod, and sends each request to the worker that the answer names.
+# e2e.DeployEnvoyGateway renders this and fills the ConfigMap with
+# cmd/atenet/internal/router/testdata/standalone-gateway-envoy.golden.
+#
+# The workers must admit the ID of the ServiceAccount as their ingress client.
+# NetworkPolicies must admit the Pod to the ext_proc port of the server and to
+# port 443 of the worker Pods.
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ${NAME}
+  namespace: ${NAMESPACE}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ${NAME}
+  namespace: ${NAMESPACE}
+spec:
+  selector:
+    app: ${NAME}
+  ports:
+  - name: http
+    port: 8080
+    targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ${NAME}
+  namespace: ${NAMESPACE}
+  labels:
+    app: ${NAME}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ${NAME}
+  template:
+    metadata:
+      labels:
+        app: ${NAME}
+    spec:
+      serviceAccountName: ${SERVICE_ACCOUNT}
+      automountServiceAccountToken: false
+      containers:
+      - name: envoy
+        image: ${IMAGE}
+        command:
+        - /usr/local/bin/envoy
+        - -c
+        - /etc/envoy/envoy.yaml
+        # The Envoy image sets no USER, so runAsNonRoot needs a numeric UID.
+        securityContext:
+          allowPrivilegeEscalation: false
+          runAsNonRoot: true
+          runAsUser: 65532
+          capabilities:
+            drop:
+            - ALL
+        ports:
+        - name: http
+          containerPort: 8080
+        # Envoy opens the listener when its configuration has loaded.
+        readinessProbe:
+          tcpSocket:
+            port: http
+          periodSeconds: 2
+        volumeMounts:
+        - name: envoy-config
+          mountPath: /etc/envoy
+        - name: podidentity
+          mountPath: /run/podidentity.podcert.ate.dev
+          readOnly: true
+      volumes:
+      - name: envoy-config
+        configMap:
+          name: ${NAME}
+      - name: podidentity
+        projected:
+          sources:
+          - podCertificate:
+              signerName: podidentity.podcert.ate.dev/identity
+              keyType: ECDSAP256
+              credentialBundlePath: credential-bundle.pem
+          - clusterTrustBundle:
+              signerName: podidentity.podcert.ate.dev/identity
+              labelSelector:
+                matchLabels:
+                  podcert.ate.dev/canarying: live
+              path: trust-bundle.pem
