@@ -31,7 +31,7 @@ metadata:
   name: probe-parking
   namespace: ate-e2e${FIXTURE_SUFFIX}
   labels:
-    workload: probe-parking
+    workload: probe-parking${FIXTURE_SUFFIX}
 spec:
   replicas: 1
   workerImage: ${WORKER_IMAGE}
