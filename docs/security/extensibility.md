@@ -65,7 +65,7 @@ Your router must do what `atenet-router` does for each request, with its pod ide
 
 A change of `ateController.atunnelClientIdentity` rolls every `WorkerPool`.
 
-**Limitation:** `kubectl ate proxy actor` still talks to the built-in `atenet-router`. It does not reach an actor through your own router.
+Set `ATE_ROUTER_NAMESPACE` and `ATE_ROUTER_SERVICE_NAME` to the namespace and the Service of your router, and `kubectl ate proxy actor` reaches actors through it. Your router must admit `spiffe://cluster.local/ns/ate-system/sa/atenet-client`, the ID that the command presents. It must also serve the `CONNECT` listener of `atenet-router` on Service port 8444 (see [Workload Connectivity](../reference/api-guide.md#workload-connectivity)), with a serving certificate for `<service>.<namespace>.svc` from the `servicedns` signer.
 
 ## Get help with integrations
 
