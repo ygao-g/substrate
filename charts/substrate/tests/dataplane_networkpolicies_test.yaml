@@ -61,3 +61,16 @@ tests:
       path: metadata.name
       value: custom-atelet
     documentIndex: 3
+- it: admits the ext_proc port of a standalone router in place of the proxy ports
+  set:
+    atenetRouter.standalone.enabled: true
+  documentSelector:
+    path: metadata.name
+    value: custom-atenet-router
+  asserts:
+  - equal:
+      path: spec.ingress
+      value:
+      - ports:
+        - protocol: TCP
+          port: extproc

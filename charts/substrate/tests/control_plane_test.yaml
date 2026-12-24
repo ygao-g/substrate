@@ -264,7 +264,33 @@ tests:
     ateController.atunnelClientIdentity: spiffe://cluster.local/ns/edge/sa/gateway
   asserts:
   - failedTemplate:
-      errorMessage: "ateController.atunnelClientIdentity needs atenetRouter.enabled=false: each worker admits one ingress client"
+      errorMessage: "ateController.atunnelClientIdentity needs atenetRouter.enabled=false or atenetRouter.standalone.enabled=true: each worker admits one ingress client"
+- it: passes the atunnel client identity to the controller with a standalone router
+  template: ate-controller.yaml
+  documentSelector:
+    path: kind
+    value: Deployment
+  set:
+    atenetRouter.standalone.enabled: true
+    ateController.atunnelClientIdentity: spiffe://cluster.local/ns/edge/sa/gateway
+  asserts:
+  - contains:
+      path: spec.template.spec.containers[0].args
+      content: --atunnel-client-identity=spiffe://cluster.local/ns/edge/sa/gateway
+- it: refuses a standalone router without an atunnel client identity
+  template: ate-controller.yaml
+  set:
+    atenetRouter.standalone.enabled: true
+  asserts:
+  - failedTemplate:
+      errorMessage: "atenetRouter.standalone.enabled needs ateController.atunnelClientIdentity: a standalone router has no proxy, so no client holds the default ID that each worker admits"
+- it: needs no atunnel client identity for a disabled router with standalone set
+  template: ate-controller.yaml
+  set:
+    atenetRouter.enabled: false
+    atenetRouter.standalone.enabled: true
+  asserts:
+  - notFailedTemplate: {}
 - it: deploys no credential provider when it is off
   template: k8s-credential-provider.yaml
   set:
