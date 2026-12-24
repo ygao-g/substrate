@@ -16,6 +16,8 @@ package router
 
 import (
 	"fmt"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -221,6 +223,33 @@ func TestStandaloneGatewayEnvoyGolden(t *testing.T) {
 	for _, placeholder := range []string{standaloneGatewayExtprocAddress, standaloneGatewayExtprocID} {
 		if count := strings.Count(string(want), placeholder); count != 1 {
 			t.Errorf("%s holds %s %d times, want 1", standaloneGatewayGolden, placeholder, count)
+		}
+	}
+}
+
+// envoyGatewayFixturePath is the fixture of the e2e package
+// internal/e2e/standaloneextproc that this package keeps in step with its
+// code.
+const envoyGatewayFixturePath = "../../../../internal/e2e/fixtures/standaloneextproc/envoy-gateway.yaml.tmpl"
+
+// TestEnvoyGatewayFixtureMountsItsFiles checks that the Pod of the e2e Envoy
+// gateway mounts each file that its configuration names.
+func TestEnvoyGatewayFixtureMountsItsFiles(t *testing.T) {
+	containers := findDeployment(t, envoyGatewayFixturePath, "${NAME}").Spec.Template.Spec.Containers
+	if len(containers) != 1 {
+		t.Fatalf("the fixture has %d containers, want 1", len(containers))
+	}
+	var mounts []string
+	for _, m := range containers[0].VolumeMounts {
+		mounts = append(mounts, m.MountPath)
+	}
+	files := regexp.MustCompile(`(?m)^\s*filename: (\S+)$`).FindAllStringSubmatch(string(renderStandaloneGateway(t)), -1)
+	if len(files) == 0 {
+		t.Fatal("the configuration names no file; this test is checking nothing")
+	}
+	for _, match := range files {
+		if !slices.ContainsFunc(mounts, func(dir string) bool { return strings.HasPrefix(match[1], dir+"/") }) {
+			t.Errorf("the configuration reads %s, which is not under any of the mounts %v of the container", match[1], mounts)
 		}
 	}
 }
