@@ -120,13 +120,53 @@ With a gateway turned off, configure ate-api-server:
 
 Run your own ingress router in a namespace of its own, under its own ServiceAccount. The ServiceAccounts and the NetworkPolicies of the release namespace are for the components of the release. [Admit your own ingress router](../../docs/security/extensibility.md#admit-your-own-ingress-router) has the steps.
 
-`ateController.atunnelClientIdentity` sets the SPIFFE ID that each worker admits on actor ingress. Set it to the identity of your own ingress router. The default is the identity of the router of this release. The chart refuses the value while `atenetRouter.enabled` is true.
+`ateController.atunnelClientIdentity` sets the SPIFFE ID that each worker admits on actor ingress. Set it to the identity of your own ingress router. The default is the identity of the router of this release. The chart refuses the value while `atenetRouter.enabled` is true, unless the router is standalone.
+
+## Standalone router
+
+`atenetRouter.standalone.enabled=true` runs the router of this release without a proxy, whatever `atenetDataPlane` is. The `atenet-router` Deployment then has one container, which serves ingress ext_proc over mTLS on port 50051 of the `atenet-router` Service. Run the proxy that calls it in a namespace of its own, under its own ServiceAccount. The router keeps its ServiceAccount, and with it the `ingress_router` role. If you set `ateApi.ingressRouterSPIFFEIDs`, keep the ID of the router in the list.
+
+Two values name the SPIFFE ID of your proxy:
+
+- `atenetRouter.standalone.allowedSPIFFEIDs` lists the callers that the router serves on ext_proc. Empty admits no caller.
+- `ateController.atunnelClientIdentity` is the one ID that each worker admits on actor ingress. The render fails without it.
+
+The chart does not compare the two values. A proxy that calls ext_proc and the workers under one identity needs its ID in both.
+
+```yaml
+atenetRouter:
+  standalone:
+    enabled: true
+    allowedSPIFFEIDs:
+    - spiffe://cluster.local/ns/my-ns/sa/my-proxy
+ateController:
+  atunnelClientIdentity: spiffe://cluster.local/ns/my-ns/sa/my-proxy
+```
+
+Your proxy must:
+
+- Present a certificate of the `podidentity.podcert.ate.dev/identity` signer to the router and to the workers.
+- Use TLS 1.3 for ext_proc. The router accepts no older version.
+- Verify the router by the URI SAN of its certificate, which is `spiffe://cluster.local/ns/<release namespace>/sa/atenet-router` for a release named `substrate`. The certificate has no DNS name.
+- Authenticate its own clients. The router does not see them.
+
+[standalone-gateway-envoy.golden](../../cmd/atenet/internal/router/testdata/standalone-gateway-envoy.golden) is an Envoy configuration that does the first three. The e2e test in `internal/e2e/standaloneextproc` runs it.
+
+The NetworkPolicy of the router admits any source on the ext_proc port. Add a NetworkPolicy that lets your proxy reach the worker pods, as in step 3 of [Admit your own ingress router](../../docs/security/extensibility.md#admit-your-own-ingress-router). Set the ext_proc message timeout of your proxy above `atenetRouter.requestParking.budget`, because the router holds a parked request for that long.
+
+`kubectl ate proxy actor` does not work with a standalone router, because the `atenet-router` Service has no CONNECT port.
+
+On a release that runs, the value replaces the proxy of the router in one upgrade: the Service and the NetworkPolicy change their ports, and each WorkerPool rolls. Requests fail until your proxy serves them.
+
+A standalone router ignores `atenetRouter.ingressAllowedSPIFFEIDs`, `atenetRouter.requestTimeout` and `atenetRouter.resources`. `atenetRouter.atenet.resources` sizes its container.
 
 ## Router timeouts
 
 `atenetRouter.requestParking.budget` bounds how long the router holds a request while its actor resumes or waits for a worker with room. After the budget, the request gets a retryable 503. Both data planes use it. It applies to direct and CONNECT-tunneled HTTP/gRPC routes. It defaults to `5s`.
 
 With envoy, the router's drain timeout is the budget plus 15s. The router's shutdown, a 13s drain delay, the Envoy drain and the drain timeout, must fit in the pod's 60s termination grace period, or the kubelet stops the pod mid-drain. That is about 43s plus the budget, so keep the budget at 15s or less with envoy.
+
+A standalone router has no Envoy drain. Its shutdown is the 13s drain delay and the drain timeout, about 28s plus the budget, so keep the budget at 30s or less.
 
 With agentgateway, the router uses `ResumeActor` to resolve actor assignments, including actors that already run. `atenetRouter.requestTimeout` sets the HTTP backend request timeout for those API calls, `60s` by default. A resume must finish within both the per-call timeout and the remaining parking budget. A shorter client deadline can still cancel it. A parking budget of `0s` uses agentgateway's default budget; it does not disable the limit.
 
@@ -313,14 +353,16 @@ helm template substrate ./charts/substrate --namespace ate-system \
 | bootstrap.resources | object | `{"limits":{"cpu":"500m","memory":"128Mi"},"requests":{"cpu":"10m","memory":"32Mi"}}` | Requests and limits of the container. |
 | atenetRouter.enabled | bool | `true` | Deploy the router. Disabled, actors get no ingress through the router. |
 | atenetRouter.serviceAccount | object | `{"annotations":{},"labels":{}}` | Labels and annotations on the ServiceAccount. A label cannot replace the chart's `app` label. |
-| atenetRouter.ingressAllowedSPIFFEIDs | list | `[]` | mTLS client identities allowed to reach actors through the router. Empty denies all ingress. |
+| atenetRouter.ingressAllowedSPIFFEIDs | list | `[]` | mTLS client identities allowed to reach actors through the router. Empty denies all ingress. A standalone router ignores it. |
+| atenetRouter.standalone.enabled | bool | `false` | Run the router without a proxy, whatever `atenetDataPlane` is. The router serves ext_proc over mTLS on port 50051 of its Service, to a proxy that you run in another namespace. Needs `ateController.atunnelClientIdentity`. See "Standalone router". |
+| atenetRouter.standalone.allowedSPIFFEIDs | list | `[]` | mTLS SPIFFE IDs of the proxies that may call ext_proc on the standalone router. Empty admits no caller. |
 | atenetRouter.requestParking.budget | string | `"5s"` | Maximum time the router holds a request while its actor resumes or waits for a worker with room. Then the request gets a retryable 503. With envoy, the router's drain timeout is this budget plus 15s, and the whole shutdown must fit in the pod's 60s termination grace period. Keep it at 15s or less with envoy. See "Router timeouts". |
 | atenetRouter.requestTimeout | string | `"60s"` | agentgateway only. Timeout for each Substrate ingress API call, including actor resolution. |
 | atenetRouter.replicas | int | `1` | Replicas of the Deployment. |
 | atenetRouter.podLabels | object | `{}` | Labels added to the pods. They win over the top-level `podLabels`. |
 | atenetRouter.nodeSelector | object | `{}` | Runs the pods only on nodes that have these labels. |
 | atenetRouter.resources | object | `{"limits":{"cpu":"2","memory":"1Gi"},"requests":{"cpu":"100m","memory":"128Mi"}}` | Requests and limits of the proxy container: agentgateway or Envoy. |
-| atenetRouter.atenet.resources | object | `{"limits":{"cpu":"1","memory":"512Mi"},"requests":{"cpu":"50m","memory":"128Mi"}}` | envoy only. Requests and limits of the atenet-router container, which serves Envoy its configuration and resolves actors. |
+| atenetRouter.atenet.resources | object | `{"limits":{"cpu":"1","memory":"512Mi"},"requests":{"cpu":"50m","memory":"128Mi"}}` | envoy only. Requests and limits of the atenet-router container, which serves Envoy its configuration and resolves actors. A standalone router has this container alone, with either data plane. |
 | atenetEgress.enabled | bool | `true` | Deploy the egress gateway. Disabled, ate-api-server sends actors no egress address, so they have no TCP egress, unless `ateApi.defaultEgressGatewayAddress` is set. |
 | atenetEgress.serviceAccount | object | `{"annotations":{},"labels":{}}` | Labels and annotations on the ServiceAccount. |
 | atenetEgress.extraCredentialProviders | list | `[]` | Credential providers you deploy, each `{name, address, cacheTtl}`, added after the bundled `k8s.io` provider, which `credentialProvider.enabled` adds. `name` is the host of the `ate-secret://` URIs the provider serves, and `address` is the `host:port` the gateway dials over mTLS. The provider's serving certificate must chain to the servicedns CA and name the host of `address`. Optional `cacheTtl`, for agentgateway only, sets how long the gateway reuses a fetched credential, `5m` by default. A grant the provider revokes keeps working until then. `0s` sends every request to the provider. With envoy, a `cacheTtl` fails the render. See [egress credential injection](../../docs/guides/egress-credential-injection.md#the-plugin-api). |
@@ -340,7 +382,7 @@ helm template substrate ./charts/substrate --namespace ate-system \
 | ateController.serviceAccount | object | `{"annotations":{},"labels":{}}` | Labels and annotations on the ServiceAccount. |
 | ateController.replicas | int | `1` | Replicas of the Deployment. |
 | ateController.podLabels | object | `{}` | Labels added to the pods. They win over the top-level `podLabels`. |
-| ateController.atunnelClientIdentity | string | the router of this release | SPIFFE ID of the ingress router that replaces the router of this release. Each worker's atunnel admits only this ID on actor ingress. Set it only with the router of this release disabled. A change rolls each WorkerPool. |
+| ateController.atunnelClientIdentity | string | the router of this release | SPIFFE ID of the ingress router that replaces the router of this release. Each worker's atunnel admits only this ID on actor ingress. Set it only with the router of this release disabled or standalone. With a standalone router, it is the ID of the proxy that calls the router. A change rolls each WorkerPool. |
 | ateController.nodeSelector | object | `{}` | Runs the pods only on nodes that have these labels. |
 | ateController.resources | object | `{"limits":{"cpu":"1","memory":"512Mi"},"requests":{"cpu":"50m","memory":"128Mi"}}` | Requests and limits of the container. |
 | credentialProvider.enabled | bool | `true` | Deploy the Kubernetes Secret provider, and route the `k8s.io` credential URIs of the egress gateway to it. |

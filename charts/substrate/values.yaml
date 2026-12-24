@@ -299,8 +299,17 @@ atenetRouter:
     annotations: {}
     labels: {}
   # -- mTLS client identities allowed to reach actors through the router. Empty
-  # denies all ingress.
+  # denies all ingress. A standalone router ignores it.
   ingressAllowedSPIFFEIDs: []
+  standalone:
+    # -- Run the router without a proxy, whatever `atenetDataPlane` is. The
+    # router serves ext_proc over mTLS on port 50051 of its Service, to a proxy
+    # that you run in another namespace. Needs
+    # `ateController.atunnelClientIdentity`. See "Standalone router".
+    enabled: false
+    # -- mTLS SPIFFE IDs of the proxies that may call ext_proc on the
+    # standalone router. Empty admits no caller.
+    allowedSPIFFEIDs: []
   requestParking:
     # -- Maximum time the router holds a request while its actor resumes or
     # waits for a worker with room. Then the request gets a retryable 503. With
@@ -327,7 +336,8 @@ atenetRouter:
       memory: 1Gi
   atenet:
     # -- envoy only. Requests and limits of the atenet-router container, which
-    # serves Envoy its configuration and resolves actors.
+    # serves Envoy its configuration and resolves actors. A standalone router
+    # has this container alone, with either data plane.
     resources:
       requests:
         cpu: 50m
@@ -443,7 +453,9 @@ ateController:
   podLabels: {}
   # -- SPIFFE ID of the ingress router that replaces the router of this release.
   # Each worker's atunnel admits only this ID on actor ingress. Set it only with
-  # the router of this release disabled. A change rolls each WorkerPool.
+  # the router of this release disabled or standalone. With a standalone router,
+  # it is the ID of the proxy that calls the router. A change rolls each
+  # WorkerPool.
   # @default -- the router of this release
   atunnelClientIdentity: ""
   # -- Runs the pods only on nodes that have these labels.

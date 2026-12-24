@@ -135,12 +135,18 @@ spec:
 {{- end }}
 {{- if .Values.atenetRouter.enabled }}
 ---
+{{- if include "substrate.standaloneRouter" . }}
+# A standalone router has no proxy. Proxies in other namespaces call its
+# ext_proc port, so it admits any source. The router serves a caller only
+# over mTLS with an ID of atenetRouter.standalone.allowedSPIFFEIDs.
+{{- else }}
 # The router's data ports carry every request to an actor, from pods in any
 # namespace and from load balancers and Gateways outside the cluster, so they
 # admit any source. What can actually reach them is decided by the Service
 # type (ClusterIP by default), any Gateway or LoadBalancer in front of the
 # router, and the cluster's firewall rules; the router itself checks the target
 # actor of every request.
+{{- end }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -154,10 +160,15 @@ spec:
   - Ingress
   ingress:
   - ports:
+{{- if include "substrate.standaloneRouter" . }}
+    - protocol: TCP
+      port: extproc
+{{- else }}
     - protocol: TCP
       port: https
     - protocol: TCP
       port: connect-tls
+{{- end }}
 {{- end }}
 {{- if .Values.credentialProvider.enabled }}
 ---

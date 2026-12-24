@@ -250,6 +250,17 @@ Fails the render on any other value.
 {{- end -}}
 
 {{/*
+"true" when the router of this release runs without a proxy, empty otherwise.
+The values of a release from an older chart, as `helm upgrade --reuse-values`
+passes them, have no atenetRouter.standalone.
+*/}}
+{{- define "substrate.standaloneRouter" -}}
+{{- if and .Values.atenetRouter.enabled (.Values.atenetRouter.standalone | default dict).enabled -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/*
 The egress gateway's credential providers as a JSON list of {name, address,
 cacheTtl}: the bundled k8s.io provider when credentialProvider.enabled, then
 atenetEgress.extraCredentialProviders, validated.

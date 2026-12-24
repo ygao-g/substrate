@@ -18,6 +18,7 @@ templates:
 - atenet-egress-agw.yaml
 - atenet-router-envoy.yaml
 - atenet-egress-envoy.yaml
+- atenet-router-standalone.yaml
 release:
   name: custom
   namespace: custom-system
@@ -480,3 +481,163 @@ tests:
             matchLabels:
               podcert.ate.dev/canarying: live
           path: trust-bundle.pem
+- it: renders no standalone router by default
+  template: atenet-router-standalone.yaml
+  asserts:
+  - hasDocuments:
+      count: 0
+- it: renders no standalone router when the router is disabled
+  template: atenet-router-standalone.yaml
+  set:
+    atenetRouter.enabled: false
+    atenetRouter.standalone.enabled: true
+  asserts:
+  - hasDocuments:
+      count: 0
+- it: renders the envoy router from values without atenetRouter.standalone
+  set:
+    # The values of a release from an older chart, with --reuse-values.
+    atenetRouter.standalone: null
+  asserts:
+  - hasDocuments:
+      count: 0
+    template: atenet-router-standalone.yaml
+  - hasDocuments:
+      count: 6
+    template: atenet-router-envoy.yaml
+- it: renders a standalone router in place of the envoy router
+  set:
+    atenetRouter.standalone.enabled: true
+  asserts:
+  - hasDocuments:
+      count: 5
+    template: atenet-router-standalone.yaml
+  - hasDocuments:
+      count: 0
+    template: atenet-router-envoy.yaml
+  - hasDocuments:
+      count: 4
+    template: atenet-egress-envoy.yaml
+- it: renders a standalone router in place of the agentgateway router
+  set:
+    atenetDataPlane: agentgateway
+    atenetRouter.standalone.enabled: true
+  asserts:
+  - hasDocuments:
+      count: 5
+    template: atenet-router-standalone.yaml
+  - hasDocuments:
+      count: 0
+    template: atenet-router-agw.yaml
+  - hasDocuments:
+      count: 4
+    template: atenet-egress-agw.yaml
+- it: does not need atenetDataPlane for a standalone router without the egress gateway
+  set:
+    atenetDataPlane: ""
+    atenetRouter.standalone.enabled: true
+    atenetEgress.enabled: false
+  asserts:
+  - hasDocuments:
+      count: 5
+    template: atenet-router-standalone.yaml
+- it: runs a standalone router as one container that serves ext_proc over mTLS
+  template: atenet-router-standalone.yaml
+  set:
+    preview: [IngressCache]
+    atenetRouter.standalone.enabled: true
+    atenetRouter.standalone.allowedSPIFFEIDs:
+    - spiffe://cluster.local/ns/edge/sa/gateway
+    - spiffe://cluster.local/ns/edge/sa/other
+    atenetRouter.requestParking.budget: 15s
+    # The binary refuses the ingress client flags with standalone.
+    atenetRouter.ingressAllowedSPIFFEIDs:
+    - spiffe://cluster.local/ns/client/sa/router-client
+  documentSelector:
+    path: kind
+    value: Deployment
+  asserts:
+  - equal:
+      path: spec.template.spec.serviceAccountName
+      value: custom-atenet-router
+  - lengthEqual:
+      path: spec.template.spec.containers
+      count: 1
+  - equal:
+      path: spec.template.spec.containers[0].args
+      value:
+      - router
+      - --mode=ingress
+      - --dataplane=standalone
+      - --preview=IngressCache
+      - --namespace=custom-system
+      - --extproc-address=
+      - --port-extproc=50051
+      - --extproc-credential-bundle=/run/podidentity.podcert.ate.dev/credential-bundle.pem
+      - --extproc-client-ca-file=/run/podidentity.podcert.ate.dev/trust-bundle.pem
+      - --extproc-allowed-spiffe-ids=spiffe://cluster.local/ns/edge/sa/gateway,spiffe://cluster.local/ns/edge/sa/other
+      - --status-port=4040
+      - --ateapi-address=k8s:///custom-api.custom-system.svc:443
+      - --ateapi-ca-file=/run/servicedns-ca/trust-bundle.pem
+      - --ateapi-client-cert=/run/podidentity.podcert.ate.dev/credential-bundle.pem
+      - --drain-delay=13s
+      - --parked-request-budget=15s
+  - equal:
+      path: spec.template.spec.containers[0].volumeMounts
+      value:
+      - name: podidentity
+        mountPath: /run/podidentity.podcert.ate.dev
+      - name: servicedns-ca
+        mountPath: /run/servicedns-ca
+- it: admits no ext_proc caller to a standalone router by default
+  template: atenet-router-standalone.yaml
+  set:
+    atenetRouter.standalone.enabled: true
+  documentSelector:
+    path: kind
+    value: Deployment
+  asserts:
+  - notMatchRegex:
+      path: spec.template.spec.containers[0].args[*]
+      pattern: ^--extproc-allowed-spiffe-ids
+- it: exposes only the ext_proc port on the Service of a standalone router
+  template: atenet-router-standalone.yaml
+  set:
+    atenetRouter.standalone.enabled: true
+  documentSelector:
+    path: kind
+    value: Service
+  asserts:
+  - equal:
+      path: spec.ports
+      value:
+      - name: extproc
+        port: 50051
+        targetPort: extproc
+        protocol: TCP
+- it: applies the workload values of the router to a standalone router
+  template: atenet-router-standalone.yaml
+  set:
+    atenetRouter.standalone.enabled: true
+    atenetRouter.replicas: 2
+    atenetRouter.nodeSelector: {pool: system}
+    atenetRouter.podLabels: {tier: router}
+    atenetRouter.atenet.resources.requests.cpu: 121m
+  documentSelector:
+    path: kind
+    value: Deployment
+  asserts:
+  - equal:
+      path: spec.replicas
+      value: 2
+  - equal:
+      path: spec.template.spec.nodeSelector
+      value: {pool: system}
+  - equal:
+      path: spec.template.metadata.labels
+      value:
+        app: atenet-router
+        tier: router
+  - equal:
+      path: spec.template.spec.containers[0].resources.requests.cpu
+      value: 121m

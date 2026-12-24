@@ -15,8 +15,12 @@ limitations under the License.
 */}}
 
 {{- if .Values.ateController.enabled }}
-{{- if and .Values.ateController.atunnelClientIdentity .Values.atenetRouter.enabled }}
-{{- fail "ateController.atunnelClientIdentity needs atenetRouter.enabled=false: each worker admits one ingress client" }}
+{{- $standaloneRouter := include "substrate.standaloneRouter" . }}
+{{- if and .Values.ateController.atunnelClientIdentity .Values.atenetRouter.enabled (not $standaloneRouter) }}
+{{- fail "ateController.atunnelClientIdentity needs atenetRouter.enabled=false or atenetRouter.standalone.enabled=true: each worker admits one ingress client" }}
+{{- end }}
+{{- if and $standaloneRouter (not .Values.ateController.atunnelClientIdentity) }}
+{{- fail "atenetRouter.standalone.enabled needs ateController.atunnelClientIdentity: a standalone router has no proxy, so no client holds the default ID that each worker admits" }}
 {{- end }}
 apiVersion: v1
 kind: ServiceAccount
