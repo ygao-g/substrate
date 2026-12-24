@@ -89,7 +89,7 @@ Substrate's system namespace.`,
 		// authentication instead of minting a client certificate via PodCertificateRequest.
 		dialer, err := ateclient.NewRouterDialer(cmd.Context(), kubeconfig, k8sContext)
 		if err != nil {
-			return fmt.Errorf("failed to connect to atenet-router: %w", err)
+			return fmt.Errorf("failed to connect to the router: %w", err)
 		}
 		listeners := make([]net.Listener, 0, len(mappings))
 		defer func() {

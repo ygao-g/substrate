@@ -50,7 +50,7 @@ const (
 	routerCertRequester = "kubectl-ate"
 	// routerClientServiceAccount is the ServiceAccount the client requests its
 	// router client certificate for. The install must allow its SPIFFE ID.
-	routerClientServiceAccount = "atenet-client"
+	routerClientServiceAccount = installdefaults.IngressClientServiceAccount
 )
 
 // RouterNamespaceEnv and RouterServiceEnv name the namespace and the Service
@@ -79,14 +79,14 @@ func routerServerName() string {
 	return fmt.Sprintf("%s.%s.svc", routerServiceName(), routerNamespace())
 }
 
-// RouterDialer opens CONNECT tunnels to actors through atenet-router.
+// RouterDialer opens CONNECT tunnels to actors through the ingress router.
 type RouterDialer struct {
 	config    *rest.Config
 	clientset kubernetes.Interface
 	tlsConfig *tls.Config
 }
 
-// NewRouterDialer returns a dialer that reaches atenet-router's CONNECT-TLS
+// NewRouterDialer returns a dialer that reaches the ingress router's CONNECT-TLS
 // listener through a port-forward. It verifies the router's servicedns serving
 // certificate and presents a podidentity certificate for the ingress client
 // ServiceAccount, which the router allows by default.
@@ -130,7 +130,7 @@ func NewRouterDialer(ctx context.Context, kubeconfigPath, k8sContext string) (*R
 	}, nil
 }
 
-// DialActor opens a CONNECT tunnel through atenet-router to port on actorRef.
+// DialActor opens a CONNECT tunnel through the ingress router to port on actorRef.
 // Closing the returned connection also stops its port-forward.
 func (d *RouterDialer) DialActor(ctx context.Context, actorRef resources.ActorRef, port int) (net.Conn, error) {
 	// client-go tears down a whole port-forward when any one of its

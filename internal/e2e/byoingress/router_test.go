@@ -60,7 +60,8 @@ const (
 // TestRouterInAnotherNamespaceServesActor runs a copy of atenet-router as the
 // ingress router of an install without atenet-router. It checks that the copy
 // serves a new actor. ate-api-server saves a new actor as suspended, so the
-// first request also makes the copy resume it.
+// first request also makes the copy resume it. A subtest then reaches a second
+// port of the actor with the dialer of kubectl ate proxy actor.
 func TestRouterInAnotherNamespaceServesActor(t *testing.T) {
 	// RouterClient and AdmitIngressRouter read the router from these variables.
 	t.Setenv(e2e.IngressRouterNamespaceEnv, routerNamespace)
@@ -122,6 +123,46 @@ func TestRouterInAnotherNamespaceServesActor(t *testing.T) {
 	if err != nil {
 		t.Fatalf("no 200 with %q through the router copy in %v, last attempt: %s", counterBody, pollTimeout, last)
 	}
+
+	t.Run("proxy actor dialer", func(t *testing.T) {
+		// NewRouterDialer reads the router from these variables.
+		t.Setenv(ateclient.RouterNamespaceEnv, routerNamespace)
+		t.Setenv(ateclient.RouterServiceEnv, routerName)
+		// The counter answers on a second port, which only a CONNECT tunnel reaches.
+		const extraPort, extraBody = 9090, "hello from extra port 9090"
+		dialer, err := ateclient.NewRouterDialer(ctx, e2e.KubeConfig, e2e.KubeContext)
+		if err != nil {
+			t.Fatalf("NewRouterDialer: %v", err)
+		}
+		client := &http.Client{
+			Timeout: 30 * time.Second,
+			Transport: &http.Transport{
+				DisableKeepAlives: true,
+				DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+					return dialer.DialActor(ctx, ref, extraPort)
+				},
+			},
+		}
+		last := "no attempt"
+		err = wait.PollUntilContextTimeout(ctx, pollInterval, pollTimeout, true, func(ctx context.Context) (bool, error) {
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+name+"/", nil)
+			if err != nil {
+				return false, err
+			}
+			resp, err := client.Do(req)
+			if err != nil {
+				last = fmt.Sprintf("error %v", err)
+				return false, nil
+			}
+			defer resp.Body.Close()
+			body, err := io.ReadAll(resp.Body)
+			last = fmt.Sprintf("status %d, body %q, read error %v", resp.StatusCode, body, err)
+			return err == nil && resp.StatusCode == http.StatusOK && strings.Contains(string(body), extraBody), nil
+		})
+		if err != nil {
+			t.Fatalf("no 200 with %q from port %d through the router copy in %v, last attempt: %s", extraBody, extraPort, pollTimeout, last)
+		}
+	})
 }
 
 // newRouterNamespace deletes routerNamespace of an earlier run, waits until
@@ -143,74 +184,5 @@ func newRouterNamespace(t *testing.T, ctx context.Context, k8s kubernetes.Interf
 	namespace := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: routerNamespace, Labels: labels}}
 	if _, err := namespaces.Create(ctx, namespace, metav1.CreateOptions{}); err != nil {
 		t.Fatalf("creating the namespace %s: %v", routerNamespace, err)
-	}
-}
-
-// TestProxyActorThroughRouterCopy reaches a port of a new actor with the
-// dialer of kubectl ate proxy actor, through the router copy that
-// TestRouterInAnotherNamespaceServesActor leaves.
-func TestProxyActorThroughRouterCopy(t *testing.T) {
-	// NewRouterDialer reads the router from these variables.
-	t.Setenv(ateclient.RouterNamespaceEnv, routerNamespace)
-	t.Setenv(ateclient.RouterServiceEnv, routerName)
-	ctx := t.Context()
-	clients := e2e.GetClients()
-	f := e2e.SubstrateCounterFixture()
-	// The counter answers on a second port, which only a CONNECT tunnel reaches.
-	const extraPort, extraBody = 9090, "hello from extra port 9090"
-
-	if _, err := clients.K8s.CoreV1().Services(routerNamespace).Get(ctx, routerName, metav1.GetOptions{}); err != nil {
-		t.Fatalf("reading the Service %s/%s of the router copy, which TestRouterInAnotherNamespaceServesActor deploys: %v", routerNamespace, routerName, err)
-	}
-
-	name := fmt.Sprintf("byo-proxy-%d", time.Now().UnixNano())
-	actor := &ateapi.ObjectRef{Atespace: f.Atespace, Name: name}
-	_, err := clients.SubstrateAPI.CreateActor(ctx, &ateapi.CreateActorRequest{Actor: &ateapi.Actor{
-		Metadata:      &ateapi.ResourceMetadata{Atespace: f.Atespace, Name: name},
-		ActorTemplate: &ateapi.ObjectRef{Atespace: f.Atespace, Name: f.Name},
-	}})
-	if err != nil {
-		t.Fatalf("CreateActor %s/%s from %s/%s: %v (deploy the fixture with %s)", f.Atespace, name, f.Atespace, f.Name, err, f.DeployWith)
-	}
-	t.Cleanup(func() {
-		_, _ = clients.SubstrateAPI.SuspendActor(context.Background(), &ateapi.SuspendActorRequest{Actor: actor})
-		_, _ = clients.SubstrateAPI.DeleteActor(context.Background(), &ateapi.DeleteActorRequest{Actor: actor})
-	})
-
-	dialer, err := ateclient.NewRouterDialer(ctx, e2e.KubeConfig, e2e.KubeContext)
-	if err != nil {
-		t.Fatalf("NewRouterDialer: %v", err)
-	}
-	ref := resources.ActorRef{Atespace: f.Atespace, Name: name}
-	// Each request gets its own tunnel, as each local connection of the command does.
-	client := &http.Client{
-		Timeout: 30 * time.Second,
-		Transport: &http.Transport{
-			DisableKeepAlives: true,
-			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				return dialer.DialActor(ctx, ref, extraPort)
-			},
-		},
-	}
-
-	// The first request resumes the actor, so the request is polled.
-	last := "no attempt"
-	err = wait.PollUntilContextTimeout(ctx, pollInterval, pollTimeout, true, func(ctx context.Context) (bool, error) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+name+"/", nil)
-		if err != nil {
-			return false, err
-		}
-		resp, err := client.Do(req)
-		if err != nil {
-			last = fmt.Sprintf("error %v", err)
-			return false, nil
-		}
-		defer resp.Body.Close()
-		body, err := io.ReadAll(resp.Body)
-		last = fmt.Sprintf("status %d, body %q, read error %v", resp.StatusCode, body, err)
-		return err == nil && resp.StatusCode == http.StatusOK && strings.Contains(string(body), extraBody), nil
-	})
-	if err != nil {
-		t.Fatalf("no 200 with %q from port %d through the router copy in %v, last attempt: %s", extraBody, extraPort, pollTimeout, last)
 	}
 }

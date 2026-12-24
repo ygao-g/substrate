@@ -285,7 +285,7 @@ func DeployIngressRouter(t *testing.T, ctx context.Context, clients *Clients, r 
 		t.Fatalf("reading the router manifest %s: %v", ingressRouterManifest, err)
 	}
 	// kubectl ate proxy actor presents the ID of atenet-client in the system namespace.
-	objects, err := renderIngressRouter(manifest, r, routerImage, envoyImage, RouterClientSPIFFEID(RouterClientServiceAccount), installdefaults.SPIFFEID(SystemNamespace(), "atenet-client"))
+	objects, err := renderIngressRouter(manifest, r, routerImage, envoyImage, RouterClientSPIFFEID(RouterClientServiceAccount), installdefaults.SPIFFEID(SystemNamespace(), installdefaults.IngressClientServiceAccount))
 	if err != nil {
 		t.Fatalf("rendering the router copy %s/%s: %v", r.Namespace, r.Name, err)
 	}
