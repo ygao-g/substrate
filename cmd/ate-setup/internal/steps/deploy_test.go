@@ -35,6 +35,7 @@ import (
 	"go.ate.dev/substrate/cmd/ate-setup/internal/config"
 	"go.ate.dev/substrate/cmd/ate-setup/internal/images"
 	"go.ate.dev/substrate/cmd/ate-setup/internal/kube"
+	"go.ate.dev/substrate/internal/installdefaults"
 )
 
 // podcertObjects loads the podcertificate-controller manifest as
@@ -737,61 +738,77 @@ func TestDeployAppliesStorageConfigBeforeOtelOverride(t *testing.T) {
 	}
 }
 
-// deploy ate-controller passes ate-controller the one client that workers
-// admit on actor ingress, as deploy ate-system does.
+// deploy ate-controller passes ate-controller the clients that workers admit
+// on actor ingress, as deploy ate-system does.
 func TestDeployAteControllerSetsAtunnelClientID(t *testing.T) {
 	const flag = "--atunnel-client-identity="
-	const id = "spiffe://cluster.local/ns/a/sa/a"
+	const a, b = "spiffe://cluster.local/ns/a/sa/a", "spiffe://cluster.local/ns/b/sa/b"
+	router := installdefaults.RouterSPIFFEID(NamespaceAteSystem)
 	stop := errors.New("stop at the ate-controller Deployment")
 	src := images.Source{Repo: "example.com/substrate", Tag: "v1.2.3"}
-	e := &Env{Cfg: &config.Config{Root: repoRoot(t), Kind: true, Images: src, NoAtenetRouter: true, AtunnelClientIdentity: id}}
-	e.resolver = images.NewPrebuilt(src, func(context.Context, string) (string, error) {
-		return "sha256:2222222222222222222222222222222222222222222222222222222222222222", nil
-	})
-	crds, err := e.generatedCRDs()
-	if err != nil {
-		t.Fatalf("generatedCRDs() error = %v", err)
-	}
-	// DeployCRDs waits for each CRD to be served.
-	var dyn []runtime.Object
-	for _, crd := range crds {
-		established := []any{map[string]any{"type": "Established", "status": "True"}}
-		if err := unstructured.SetNestedSlice(crd.Object, established, "status", "conditions"); err != nil {
-			t.Fatal(err)
-		}
-		dyn = append(dyn, crd)
-	}
-	k, dc := fakeDeleteKube(t, []runtime.Object{&corev1.Namespace{
-		ObjectMeta: metav1.ObjectMeta{Name: NamespaceAteSystem},
-		Status:     corev1.NamespaceStatus{Phase: corev1.NamespaceActive},
-	}}, dyn)
-	e.Kube = k
-	// The fake dynamic client has no server-side apply, so read the
-	// arguments off the apply request.
-	var args []string
-	dc.PrependReactor("patch", "*", func(action ktesting.Action) (bool, runtime.Object, error) {
-		p := action.(ktesting.PatchAction)
-		if p.GetResource().Resource != "deployments" || p.GetName() != "ate-controller" {
-			return true, nil, nil
-		}
-		dep := &unstructured.Unstructured{}
-		if err := dep.UnmarshalJSON(p.GetPatch()); err != nil {
-			return true, nil, err
-		}
-		containers, _, _ := unstructured.NestedSlice(dep.Object, "spec", "template", "spec", "containers")
-		args, _, _ = unstructured.NestedStringSlice(containers[0].(map[string]any), "args")
-		return true, nil, stop
-	})
-	if err := e.DeployAteController(t.Context()); !errors.Is(err, stop) {
-		t.Fatalf("DeployAteController() error = %v, want %v", err, stop)
-	}
-	var got []string
-	for _, arg := range args {
-		if strings.HasPrefix(arg, flag) {
-			got = append(got, arg)
-		}
-	}
-	if want := []string{flag + id}; !slices.Equal(got, want) {
-		t.Errorf("ate-controller client identity args = %q, want %q", got, want)
+	for _, tc := range []struct {
+		name     string
+		ids      []string
+		noRouter bool
+		want     []string
+	}{
+		{name: "no ID with atenet-router adds no argument"},
+		{name: "no ID without atenet-router passes an empty value", noRouter: true, want: []string{flag}},
+		{name: "one ID with atenet-router comes after the ID of atenet-router", ids: []string{a}, want: []string{flag + router + "," + a}},
+		{name: "one ID without atenet-router", ids: []string{a}, noRouter: true, want: []string{flag + a}},
+		{name: "two IDs", ids: []string{a, b}, noRouter: true, want: []string{flag + a + "," + b}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := &Env{Cfg: &config.Config{Root: repoRoot(t), Kind: true, Images: src, NoAtenetRouter: tc.noRouter, AtunnelClientIDs: tc.ids}}
+			e.resolver = images.NewPrebuilt(src, func(context.Context, string) (string, error) {
+				return "sha256:2222222222222222222222222222222222222222222222222222222222222222", nil
+			})
+			crds, err := e.generatedCRDs()
+			if err != nil {
+				t.Fatalf("generatedCRDs() error = %v", err)
+			}
+			// DeployCRDs waits for each CRD to be served.
+			var dyn []runtime.Object
+			for _, crd := range crds {
+				established := []any{map[string]any{"type": "Established", "status": "True"}}
+				if err := unstructured.SetNestedSlice(crd.Object, established, "status", "conditions"); err != nil {
+					t.Fatal(err)
+				}
+				dyn = append(dyn, crd)
+			}
+			k, dc := fakeDeleteKube(t, []runtime.Object{&corev1.Namespace{
+				ObjectMeta: metav1.ObjectMeta{Name: NamespaceAteSystem},
+				Status:     corev1.NamespaceStatus{Phase: corev1.NamespaceActive},
+			}}, dyn)
+			e.Kube = k
+			// The fake dynamic client has no server-side apply, so read the
+			// arguments off the apply request.
+			var args []string
+			dc.PrependReactor("patch", "*", func(action ktesting.Action) (bool, runtime.Object, error) {
+				p := action.(ktesting.PatchAction)
+				if p.GetResource().Resource != "deployments" || p.GetName() != "ate-controller" {
+					return true, nil, nil
+				}
+				dep := &unstructured.Unstructured{}
+				if err := dep.UnmarshalJSON(p.GetPatch()); err != nil {
+					return true, nil, err
+				}
+				containers, _, _ := unstructured.NestedSlice(dep.Object, "spec", "template", "spec", "containers")
+				args, _, _ = unstructured.NestedStringSlice(containers[0].(map[string]any), "args")
+				return true, nil, stop
+			})
+			if err := e.DeployAteController(t.Context()); !errors.Is(err, stop) {
+				t.Fatalf("DeployAteController() error = %v, want %v", err, stop)
+			}
+			var got []string
+			for _, arg := range args {
+				if strings.HasPrefix(arg, flag) {
+					got = append(got, arg)
+				}
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("ate-controller client identity args = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
