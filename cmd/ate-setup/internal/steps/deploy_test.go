@@ -35,6 +35,7 @@ import (
 	"go.ate.dev/substrate/cmd/ate-setup/internal/config"
 	"go.ate.dev/substrate/cmd/ate-setup/internal/images"
 	"go.ate.dev/substrate/cmd/ate-setup/internal/kube"
+	"go.ate.dev/substrate/internal/installdefaults"
 )
 
 // podcertObjects loads the podcertificate-controller manifest as
@@ -737,14 +738,14 @@ func TestDeployAppliesStorageConfigBeforeOtelOverride(t *testing.T) {
 	}
 }
 
-// deploy ate-controller passes ate-controller the one client that workers
-// admit on actor ingress, as deploy ate-system does.
+// deploy ate-controller passes ate-controller the clients that workers admit
+// on actor ingress, as deploy ate-system does.
 func TestDeployAteControllerSetsAtunnelClientID(t *testing.T) {
 	const flag = "--atunnel-client-identity="
 	const id = "spiffe://cluster.local/ns/a/sa/a"
 	stop := errors.New("stop at the ate-controller Deployment")
 	src := images.Source{Repo: "example.com/substrate", Tag: "v1.2.3"}
-	e := &Env{Cfg: &config.Config{Root: repoRoot(t), Kind: true, Images: src, NoAtenetRouter: true, AtunnelClientIdentity: id}}
+	e := &Env{Cfg: &config.Config{Root: repoRoot(t), Kind: true, Images: src, AtunnelClientIDs: []string{id}}}
 	e.resolver = images.NewPrebuilt(src, func(context.Context, string) (string, error) {
 		return "sha256:2222222222222222222222222222222222222222222222222222222222222222", nil
 	})
@@ -791,7 +792,7 @@ func TestDeployAteControllerSetsAtunnelClientID(t *testing.T) {
 			got = append(got, arg)
 		}
 	}
-	if want := []string{flag + id}; !slices.Equal(got, want) {
+	if want := []string{flag + installdefaults.RouterSPIFFEID(NamespaceAteSystem) + "," + id}; !slices.Equal(got, want) {
 		t.Errorf("ate-controller client identity args = %q, want %q", got, want)
 	}
 }

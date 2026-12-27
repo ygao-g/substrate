@@ -431,23 +431,24 @@ func TestLoadSPIFFEIDLists(t *testing.T) {
 	}
 }
 
-// --atunnel-client-identity holds one SPIFFE ID, and only an install without
-// atenet-router takes it.
+// --atunnel-client-identity holds a list of SPIFFE IDs, with or without
+// atenet-router.
 func TestLoadAtunnelClientIdentity(t *testing.T) {
-	const env, id = "ATE_ATUNNEL_CLIENT_IDENTITY", "spiffe://cluster.local/ns/a/sa/a"
+	const env = "ATE_ATUNNEL_CLIENT_IDENTITY"
+	const a, b = "spiffe://cluster.local/ns/a/sa/a", "spiffe://cluster.local/ns/b/sa/b"
 	for _, tc := range []struct {
-		name         string
-		value        string
-		noRouter     bool
-		want         string
-		wantConflict bool
-		wantInvalid  bool
+		name        string
+		value       string
+		noRouter    bool
+		want        []string
+		wantInvalid bool
 	}{
-		{name: "unset"},
-		{name: "set with --no-atenet-router", value: id, noRouter: true, want: id},
-		{name: "set without --no-atenet-router", value: id, wantConflict: true},
-		{name: "not a SPIFFE ID", value: "atenet-router", noRouter: true, wantInvalid: true},
-		{name: "two IDs with a comma", value: id + "," + id, noRouter: true, wantInvalid: true},
+		{name: "unset with atenet-router"},
+		{name: "unset with --no-atenet-router", noRouter: true},
+		{name: "one ID with atenet-router", value: a, want: []string{a}},
+		{name: "one ID with --no-atenet-router", value: a, noRouter: true, want: []string{a}},
+		{name: "two IDs", value: a + "," + b, want: []string{a, b}},
+		{name: "not a SPIFFE ID", value: a + ",atenet-router", noRouter: true, wantInvalid: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			loadEnv(t)
@@ -458,19 +459,18 @@ func TestLoadAtunnelClientIdentity(t *testing.T) {
 				t.Setenv("ATE_INSTALL_NO_ATENET_ROUTER", "true")
 			}
 			cfg, err := Load(Options{})
-			if tc.wantConflict || tc.wantInvalid {
-				var conflict *ConflictError
+			if tc.wantInvalid {
 				var invalid *InvalidError
-				if errors.As(err, &conflict) != tc.wantConflict || errors.As(err, &invalid) != tc.wantInvalid {
-					t.Fatalf("Load() error = %v, want a ConflictError: %t, an InvalidError: %t", err, tc.wantConflict, tc.wantInvalid)
+				if !errors.As(err, &invalid) {
+					t.Fatalf("Load() error = %v, want an InvalidError", err)
 				}
 				return
 			}
 			if err != nil {
 				t.Fatalf("Load() error = %v", err)
 			}
-			if cfg.AtunnelClientIdentity != tc.want {
-				t.Errorf("AtunnelClientIdentity = %q, want %q", cfg.AtunnelClientIdentity, tc.want)
+			if !slices.Equal(cfg.AtunnelClientIDs, tc.want) {
+				t.Errorf("AtunnelClientIDs = %q, want %q", cfg.AtunnelClientIDs, tc.want)
 			}
 		})
 	}

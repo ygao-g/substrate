@@ -50,7 +50,7 @@ kubectl --context "kind-${KIND_CLUSTER_NAME:-kind}" apply -f manifests/ate-insta
 VALUES_OVERLAY=hack/e2e-chart-values hack/install-charts-kind.sh envoy \
   --set core.atenetRouter.enabled=false \
   --set-json "core.ateApi.ingressRouterSPIFFEIDs=[\"${router}\"]" \
-  --set "core.ateController.atunnelClientIdentity=${router}" \
+  --set-json "core.ateController.atunnelClientIdentity=[\"${router}\"]" \
   ${flags[@]+"${flags[@]}"}
 
 if [[ "${sandbox}" == microvm ]]; then

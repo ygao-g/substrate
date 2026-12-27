@@ -118,7 +118,7 @@ const (
 // Deployment managed by a WorkerPool. Only fields owned by this controller
 // are declared here. otel and pprof are propagated to the worker container
 // (see workerContainerEnv).
-func buildDeploymentApplyConfig(wp *atev1.WorkerPool, otel workerOTelSettings, pprof WorkerPprofSettings, systemNamespace, ateletServiceAccount, routerServiceAccount, atunnelClientID, dnsEgressPolicy string, previewGates []string) *appsv1ac.DeploymentApplyConfiguration {
+func buildDeploymentApplyConfig(wp *atev1.WorkerPool, otel workerOTelSettings, pprof WorkerPprofSettings, systemNamespace, ateletServiceAccount string, atunnelClientIDs []string, dnsEgressPolicy string, previewGates []string) *appsv1ac.DeploymentApplyConfiguration {
 	labels := map[string]string{}
 	annotations := map[string]string{}
 	if wp.Spec.Template != nil {
@@ -131,14 +131,6 @@ func buildDeploymentApplyConfig(wp *atev1.WorkerPool, otel workerOTelSettings, p
 	}
 	labels[workerPoolLabel] = wp.Name
 
-	// The built-in atenet-router runs in substrate's namespace. An operator
-	// can disable it and install an ingress router of their own in another
-	// namespace. atunnelClientID is then the SPIFFE ID of that router.
-	clientIdentity := installdefaults.SPIFFEID(systemNamespace, routerServiceAccount)
-	if atunnelClientID != "" {
-		clientIdentity = atunnelClientID
-	}
-
 	args := []string{
 		"--pod-uid=$(POD_UID)",
 		"--pod-ips=$(POD_IPS)",
@@ -148,10 +140,11 @@ func buildDeploymentApplyConfig(wp *atev1.WorkerPool, otel workerOTelSettings, p
 		"--atunnel-trust-bundle=" + atunnelIdentityMountPath + "/trust-bundle.pem",
 		// The peers atunnel authenticates live in substrate's namespace, not
 		// the worker's, so the controller passes their identities rather than
-		// letting worker assume the default install. --atunnel-client-identity
-		// has been accepted by every worker that carries this controller's
-		// contemporaries, so it is always safe to pass.
-		"--atunnel-client-identity=" + clientIdentity,
+		// letting worker assume the default install. Every worker accepts
+		// --atunnel-client-identity. A list of two IDs or an empty value
+		// needs a worker that splits the value, which the upgrade order
+		// gives: the workers upgrade before ate-controller.
+		"--atunnel-client-identity=" + strings.Join(atunnelClientIDs, ","),
 	}
 
 	// --atunnel-broker-identity is newer than the oldest worker a WorkerPool

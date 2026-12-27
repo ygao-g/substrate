@@ -225,8 +225,8 @@ var Registry = []Setting{
 	{
 		Key: "atecontroller.atunnelClientIdentity", Env: "ATE_ATUNNEL_CLIENT_IDENTITY",
 		Flag: "atunnel-client-identity", Kind: KindString,
-		Usage: "SPIFFE ID of the ingress router that replaces atenet-router. Each worker admits only this ID on actor ingress. " +
-			"The setting needs --no-atenet-router. A change rolls every WorkerPool",
+		Usage: "Comma-separated SPIFFE IDs that each worker admits on actor ingress next to atenet-router, such as an ingress router of your own. " +
+			"With --no-atenet-router, workers admit only these IDs. A change rolls every WorkerPool",
 	},
 	{
 		Key: "ateapi.defaultEgressGatewayAddress", Env: "ATE_DEFAULT_EGRESS_GATEWAY_ADDRESS",

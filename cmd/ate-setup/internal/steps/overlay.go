@@ -36,6 +36,7 @@ import (
 	"go.ate.dev/substrate/cmd/ate-setup/internal/images"
 	"go.ate.dev/substrate/cmd/ate-setup/internal/kustomize"
 	"go.ate.dev/substrate/cmd/ate-setup/internal/log"
+	"go.ate.dev/substrate/internal/installdefaults"
 )
 
 const (
@@ -426,15 +427,20 @@ func (e *Env) patchAtenetRouterAllowedSPIFFEIDs(raw []byte) ([]byte, error) {
 }
 
 // patchAteControllerAtunnelClientID appends --atunnel-client-identity to the
-// ate-controller container when the install names a replacement ingress
-// router. Without the setting it appends nothing. Workers then keep
-// ate-controller's default, the ID of atenet-router, and the worker pod
-// template does not change.
+// ate-controller container:
+//   - With atenet-router and the setting, the value is atenet-router's ID and
+//     then each ID of the setting.
+//   - With atenet-router and no setting, it appends nothing. Workers then
+//     keep ate-controller's default, the ID of atenet-router, and the worker
+//     pod template does not change.
+//   - Without atenet-router, the value is only the IDs of the setting. With
+//     no setting that is an empty value, so workers admit no ingress client.
 func (e *Env) patchAteControllerAtunnelClientID(raw []byte) ([]byte, error) {
-	if e.Cfg.AtunnelClientIdentity == "" {
+	ids := gatewayRoleIDs(installdefaults.RouterSPIFFEID(e.Namespace()), e.Cfg.AtunnelClientIDs, e.Cfg.NoAtenetRouter)
+	if len(ids) == 0 {
 		return raw, nil
 	}
-	patched, err := appendContainerArgs(raw, "ate-controller", "ate-controller", "--atunnel-client-identity="+e.Cfg.AtunnelClientIdentity)
+	patched, err := appendContainerArgs(raw, "ate-controller", "ate-controller", "--atunnel-client-identity="+strings.Join(ids, ","))
 	if err != nil {
 		return nil, fmt.Errorf("while setting ate-controller's --atunnel-client-identity: %w", err)
 	}

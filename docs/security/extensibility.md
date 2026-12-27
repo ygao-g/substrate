@@ -35,16 +35,16 @@ If you replace a gateway, the authentication and authorization it enforced becom
 
 ### Admit your own ingress router
 
-An install by the [Helm chart](../../charts/substrate/README.md) can admit an ingress router of your own in place of `atenet-router`. `ate-setup` has no setting for it yet.
+An install by the [Helm chart](../../charts/substrate/README.md) or by `ate-setup` can admit an ingress router of your own beside `atenet-router` or in place of it. The `ate-setup` settings are `--ingress-router-extra-spiffe-ids` and `--atunnel-client-identity` (see [its global flags](../../cmd/ate-setup/commands.md#global-flags)).
 
 Your router must do what `atenet-router` does for each request, with its pod identity certificate: call `ResumeActor` on `ate-api-server`, then connect to the worker pod of the actor. Run it in a namespace of its own, under its own ServiceAccount. For a router with the SPIFFE ID `spiffe://cluster.local/ns/my-ns/sa/my-router`:
 
-1. Install the chart without `atenet-router`. Give the ID the `ingress_router` role, and name it as the one client that each worker admits:
+1. Install the chart without `atenet-router`. Give the ID the `ingress_router` role, and list it as the client that each worker admits:
 
    ```yaml
    atenetRouter: {enabled: false}
    ateApi: {ingressRouterSPIFFEIDs: ["spiffe://cluster.local/ns/my-ns/sa/my-router"]}
-   ateController: {atunnelClientIdentity: spiffe://cluster.local/ns/my-ns/sa/my-router}
+   ateController: {atunnelClientIdentity: ["spiffe://cluster.local/ns/my-ns/sa/my-router"]}
    ```
 
 2. Label the namespace of the router `ate.dev/api-access=true`. The `NetworkPolicy` of `ate-api-server` admits pods of other namespaces only with that label.
@@ -63,7 +63,7 @@ Your router must do what `atenet-router` does for each request, with its pod ide
        ports: [{protocol: TCP, port: 443}, {protocol: TCP, port: 8443}]
    ```
 
-A change of `ateController.atunnelClientIdentity` rolls every `WorkerPool`.
+A change of `ateController.atunnelClientIdentity` rolls every `WorkerPool`. To move a running install from `atenet-router`, first list the ID of `atenet-router` and your own ID in both values, with `atenet-router` enabled. After each `WorkerPool` rolls, disable `atenet-router` and list only your own ID.
 
 Set `ATE_ROUTER_NAMESPACE` and `ATE_ROUTER_SERVICE_NAME` to the namespace and the Service of your router, and `kubectl ate proxy actor` reaches actors through it. Your router must admit `spiffe://cluster.local/ns/ate-system/sa/atenet-client`, the ID that the command presents. It must also serve the `CONNECT` listener of `atenet-router` on Service port 8444 (see [Workload Connectivity](../reference/api-guide.md#workload-connectivity)), with a serving certificate for `<service>.<namespace>.svc` from the `servicedns` signer.
 

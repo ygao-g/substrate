@@ -120,7 +120,7 @@ With a gateway turned off, configure ate-api-server:
 
 Run your own ingress router in a namespace of its own, under its own ServiceAccount. The ServiceAccounts and the NetworkPolicies of the release namespace are for the components of the release. [Admit your own ingress router](../../docs/security/extensibility.md#admit-your-own-ingress-router) has the steps.
 
-`ateController.atunnelClientIdentity` sets the SPIFFE ID that each worker admits on actor ingress. Set it to the identity of your own ingress router. The default is the identity of the router of this release. The chart refuses the value while `atenetRouter.enabled` is true.
+`ateController.atunnelClientIdentity` lists the SPIFFE IDs that each worker admits on actor ingress. Set it to the identity of your own ingress router. Unset, each worker admits the router of this release, or no client when the router is disabled. To move from the router of this release, first list both IDs, then disable the router and list only your own.
 
 ## Router timeouts
 
@@ -340,7 +340,7 @@ helm template substrate ./charts/substrate --namespace ate-system \
 | ateController.serviceAccount | object | `{"annotations":{},"labels":{}}` | Labels and annotations on the ServiceAccount. |
 | ateController.replicas | int | `1` | Replicas of the Deployment. |
 | ateController.podLabels | object | `{}` | Labels added to the pods. They win over the top-level `podLabels`. |
-| ateController.atunnelClientIdentity | string | the router of this release | SPIFFE ID of the ingress router that replaces the router of this release. Each worker's atunnel admits only this ID on actor ingress. Set it only with the router of this release disabled. A change rolls each WorkerPool. |
+| ateController.atunnelClientIdentity | list | unset | SPIFFE IDs that each worker's atunnel admits on actor ingress. Unset admits the router of this release, or no client when the router is disabled. `[]` admits no client. A list admits those IDs only, so include the ID of the router of this release if it runs. A change rolls each WorkerPool. |
 | ateController.nodeSelector | object | `{}` | Runs the pods only on nodes that have these labels. |
 | ateController.resources | object | `{"limits":{"cpu":"1","memory":"512Mi"},"requests":{"cpu":"50m","memory":"128Mi"}}` | Requests and limits of the container. |
 | credentialProvider.enabled | bool | `true` | Deploy the Kubernetes Secret provider, and route the `k8s.io` credential URIs of the egress gateway to it. |

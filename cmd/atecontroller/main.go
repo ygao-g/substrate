@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path"
 	"time"
 
 	"github.com/go-logr/logr"
@@ -92,9 +93,9 @@ var (
 		"Metrics exporter set on worker pods, with OTEL_METRICS_EXPORTER's values. Empty keeps the ateworker binary's otlp default. Defaults to the controller's ATE_WORKER_OTEL_METRICS_EXPORTER, not its own OTEL_METRICS_EXPORTER.")
 
 	ateletServiceAccount = pflag.String("atelet-service-account", installdefaults.AteletServiceAccount, "ServiceAccount atelet runs as. It is the service-account segment of the SPIFFE ID each worker's atunnel expects on the credential broker, so it has to match what the deployment actually creates.")
-	routerServiceAccount = pflag.String("router-service-account", installdefaults.RouterServiceAccount, "ServiceAccount atenet-router runs as. It is the service-account segment of the SPIFFE ID each worker's atunnel accepts on actor ingress, so it has to match what the deployment actually creates.")
+	routerServiceAccount = pflag.String("router-service-account", installdefaults.RouterServiceAccount, "ServiceAccount atenet-router runs as. It is the service-account segment of the SPIFFE ID each worker's atunnel accepts on actor ingress, unless --atunnel-client-identity is set, so it has to match what the deployment actually creates.")
 
-	atunnelClientIdentity = pflag.String("atunnel-client-identity", "", "SPIFFE ID each worker's atunnel admits on actor ingress, in place of the ID that --router-service-account gives. Set it for an ingress router that replaces atenet-router. A change rolls every WorkerPool.")
+	atunnelClientIdentity = pflag.StringSlice("atunnel-client-identity", nil, "Comma-separated SPIFFE IDs each worker's atunnel admits on actor ingress, in place of the ID that --router-service-account gives, as spiffe://"+installdefaults.AteletTrustDomain+"/ns/<namespace>/sa/<service account>. Set it for an ingress router that replaces atenet-router, or beside it. An empty value admits no client. A change rolls every WorkerPool.")
 
 	ateapiCAFile     = pflag.String("ateapi-ca-file", ateapiauth.DefaultServiceAccountCAFile, "PEM file with CAs trusted to verify the ateapi server cert.")
 	ateapiServerName = pflag.String("ateapi-server-name", "", "SNI / hostname expected on the ateapi server cert. Optional.")
@@ -291,8 +292,7 @@ func main() {
 		},
 		SystemNamespace:      systemNamespace,
 		AteletServiceAccount: *ateletServiceAccount,
-		RouterServiceAccount: *routerServiceAccount,
-		AtunnelClientID:      *atunnelClientIdentity,
+		AtunnelClientIDs:     atunnelClientIDs(pflag.CommandLine, *atunnelClientIdentity, systemNamespace, *routerServiceAccount),
 		DNSEgressPolicy:      *dnsEgressPolicy,
 		PreviewGates:         previewGates.Enabled(),
 		Recorder:             mgr.GetEventRecorder("workerpool-controller"),
@@ -376,16 +376,33 @@ func main() {
 	}
 }
 
-// validateAtunnelClientIdentity returns an error unless identity is empty
-// or one SPIFFE ID.
-func validateAtunnelClientIdentity(identity string) error {
-	if identity == "" {
-		return nil
-	}
-	if _, err := spiffeid.FromString(identity); err != nil {
-		return fmt.Errorf("%q is not a SPIFFE ID: %w", identity, err)
+// validateAtunnelClientIdentity returns an error unless each of ids is the
+// SPIFFE ID of a pod certificate. atunnel compares the whole ID, and it
+// trusts only pod certificates, so it would admit no client under an ID of
+// another form.
+func validateAtunnelClientIdentity(ids []string) error {
+	for _, identity := range ids {
+		id, err := spiffeid.FromString(identity)
+		if err != nil {
+			return fmt.Errorf("%q is not a SPIFFE ID: %w", identity, err)
+		}
+		// A SPIFFE ID holds no empty path segment, so each * is a name.
+		if ok, _ := path.Match("/ns/*/sa/*", id.Path()); !ok || id.TrustDomain().Name() != installdefaults.AteletTrustDomain {
+			return fmt.Errorf("%q is not the SPIFFE ID of a pod certificate, spiffe://%s/ns/<namespace>/sa/<service account>", identity, installdefaults.AteletTrustDomain)
+		}
 	}
 	return nil
+}
+
+// atunnelClientIDs returns the SPIFFE IDs that each worker's atunnel admits
+// on actor ingress. When fs got --atunnel-client-identity, they are ids, the
+// value of the flag, which can be empty. Else the one ID is that of
+// routerServiceAccount in systemNamespace.
+func atunnelClientIDs(fs *pflag.FlagSet, ids []string, systemNamespace, routerServiceAccount string) []string {
+	if fs.Changed("atunnel-client-identity") {
+		return ids
+	}
+	return []string{installdefaults.SPIFFEID(systemNamespace, routerServiceAccount)}
 }
 
 func loadFlagsFromEnv() error {
