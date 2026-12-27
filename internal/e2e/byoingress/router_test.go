@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package byoingress is the suite for an install without atenet-router. It
+// Package byoingress is the suite for an install that admits an ingress
+// router of the operator, beside atenet-router or without it. It
 // runs atenet-router from the product manifest in another namespace, under
 // another name and ServiceAccount, and checks that this router serves an
 // actor.
@@ -57,8 +58,8 @@ const (
 	pollTimeout  = 90 * time.Second
 )
 
-// TestRouterInAnotherNamespaceServesActor runs a copy of atenet-router as the
-// ingress router of an install without atenet-router. It checks that the copy
+// TestRouterInAnotherNamespaceServesActor runs a copy of atenet-router as an
+// ingress router of the install. It checks that the copy
 // serves a new actor. ate-api-server saves a new actor as suspended, so the
 // first request also makes the copy resume it. A subtest then reaches a second
 // port of the actor with the dialer of kubectl ate proxy actor.

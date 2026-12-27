@@ -16,12 +16,19 @@
 
 # Sends five ingress tests of the networking suite through the router copy that
 # the BYO ingress suite left: a GET, HTTP/2 to an HTTP/1.1 actor, CONNECT to
-# another port, gRPC, and WebSocket.
+# another port, gRPC, and WebSocket. With the argument built-in, the tests go
+# through atenet-router.
+#
+#   .github/scripts/byo-ingress-e2e/run-router-tests.sh [built-in]
 
 set -o errexit -o nounset -o pipefail
 
-# Without the two variables the tests reach atenet-router, not the copy.
-: "${E2E_INGRESS_ROUTER_NAMESPACE:?}" "${E2E_INGRESS_ROUTER_SERVICE:?}"
+if [[ "${1:-}" == built-in ]]; then
+  unset E2E_INGRESS_ROUTER_NAMESPACE E2E_INGRESS_ROUTER_SERVICE
+else
+  # Without the two variables the tests reach atenet-router, not the copy.
+  : "${E2E_INGRESS_ROUTER_NAMESPACE:?}" "${E2E_INGRESS_ROUTER_SERVICE:?}"
+fi
 
 tests=(TestActorDirectAccess TestIngressProtocolDowngrade TestActorArbitraryPortAccess TestIngressGRPC TestWebsocketIngressPing)
 pattern="^($(
