@@ -12,9 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Installs by ate-setup on a kind cluster without atenet-router, runs a copy
+# Installs by ate-setup on a kind cluster with atenet-router, runs a copy
 # of atenet-router in another namespace, and checks that the copy serves an
 # actor. It then sends ingress tests of the networking suite through the copy.
+# The workers admit both routers at first, and the tests also go through
+# atenet-router. The lane then removes atenet-router and sends the tests
+# through the copy again.
 # Runs nightly on main, on a pull request that changes a file of its path
 # list, and on demand.
 name: byo-ingress-e2e
@@ -59,7 +62,7 @@ jobs:
       DOCKERHUB_MIRROR: https://mirror.gcr.io
       # Read the envoy-dataplane build cache that ci.yaml writes on main.
       DOCKER_BUILD_FLAGS: --cache-from type=gha,scope=envoy-dataplane
-      # The suite runs a copy of atenet-router as the ingress router and keeps it.
+      # The suite runs a copy of atenet-router as an ingress router and keeps it.
       # These two aim the five ingress tests of the networking suite at the copy.
       E2E_INGRESS_ROUTER_NAMESPACE: ate-e2e-byo-router
       E2E_INGRESS_ROUTER_SERVICE: byo-router
@@ -117,8 +120,8 @@ jobs:
       run: .github/scripts/upgrade-e2e/enable-kvm.sh
     - name: Create cluster
       run: hack/create-kind-cluster.sh
-    - name: Install without atenet-router
-      run: .github/scripts/byo-ingress-e2e/install-ate-setup.sh ${{ matrix.sandbox }}
+    - name: Install with atenet-router and admit the router copy
+      run: .github/scripts/byo-ingress-e2e/install-ate-setup.sh ${{ matrix.sandbox }} both
     - name: Run the suite
       env:
         E2E_JUNIT_FILE: ${{ github.workspace }}/_artifacts/e2e-byo-ingress-${{ matrix.sandbox }}.xml
@@ -127,6 +130,16 @@ jobs:
     - name: Run ingress tests through the router copy
       env:
         E2E_JUNIT_FILE: ${{ github.workspace }}/_artifacts/e2e-byo-ingress-router-${{ matrix.sandbox }}.xml
+      run: .github/scripts/byo-ingress-e2e/run-router-tests.sh
+    - name: Run ingress tests through atenet-router
+      env:
+        E2E_JUNIT_FILE: ${{ github.workspace }}/_artifacts/e2e-byo-ingress-built-in-${{ matrix.sandbox }}.xml
+      run: .github/scripts/byo-ingress-e2e/run-router-tests.sh built-in
+    - name: Remove atenet-router
+      run: .github/scripts/byo-ingress-e2e/install-ate-setup.sh ${{ matrix.sandbox }} replacement
+    - name: Run ingress tests through the router copy after the move
+      env:
+        E2E_JUNIT_FILE: ${{ github.workspace }}/_artifacts/e2e-byo-ingress-moved-${{ matrix.sandbox }}.xml
       run: .github/scripts/byo-ingress-e2e/run-router-tests.sh
     - name: Require the suite to have run tests
       if: always()
