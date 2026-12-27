@@ -15,9 +15,6 @@ limitations under the License.
 */}}
 
 {{- if .Values.ateController.enabled }}
-{{- if and .Values.ateController.atunnelClientIdentity .Values.atenetRouter.enabled }}
-{{- fail "ateController.atunnelClientIdentity needs atenetRouter.enabled=false: each worker admits one ingress client" }}
-{{- end }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -115,7 +112,7 @@ spec:
         - "--ateapi-conn-spec=k8s:///{{ include "substrate.apiServiceHost" . }}:443"
         - '--atelet-service-account={{ include "substrate.fullname" (list "atelet" .) }}'
         - '--router-service-account={{ include "substrate.fullname" (list "atenet-router" .) }}'
-        {{- with .Values.ateController.atunnelClientIdentity }}
+        {{- range fromJsonArray (include "substrate.gatewaySPIFFEIDs" (list .Values.ateController.atunnelClientIdentity "atenet-router" .Values.atenetRouter.enabled .)) }}
         - {{ printf "--atunnel-client-identity=%s" . | quote }}
         {{- end }}
         - "--ateapi-ca-file=/run/servicedns-ca/trust-bundle.pem"
