@@ -95,7 +95,7 @@ var (
 	ateletServiceAccount = pflag.String("atelet-service-account", installdefaults.AteletServiceAccount, "ServiceAccount atelet runs as. It is the service-account segment of the SPIFFE ID each worker's atunnel expects on the credential broker, so it has to match what the deployment actually creates.")
 	routerServiceAccount = pflag.String("router-service-account", installdefaults.RouterServiceAccount, "ServiceAccount atenet-router runs as. It is the service-account segment of the SPIFFE ID each worker's atunnel accepts on actor ingress, unless --atunnel-client-identity is set, so it has to match what the deployment actually creates.")
 
-	atunnelClientIdentity = pflag.StringSlice("atunnel-client-identity", nil, "Comma-separated SPIFFE IDs each worker's atunnel admits on actor ingress, in place of the ID that --router-service-account gives, as spiffe://cluster.local/ns/<namespace>/sa/<service account>. Set it for an ingress router that replaces atenet-router, or beside it. An empty value admits no client. A change rolls every WorkerPool.")
+	atunnelClientIdentity = pflag.StringSlice("atunnel-client-identity", nil, "Comma-separated SPIFFE IDs each worker's atunnel admits on actor ingress, in place of the ID that --router-service-account gives, as spiffe://"+installdefaults.AteletTrustDomain+"/ns/<namespace>/sa/<service account>. Set it for an ingress router that replaces atenet-router, or beside it. An empty value admits no client. A change rolls every WorkerPool.")
 
 	ateapiCAFile     = pflag.String("ateapi-ca-file", ateapiauth.DefaultServiceAccountCAFile, "PEM file with CAs trusted to verify the ateapi server cert.")
 	ateapiServerName = pflag.String("ateapi-server-name", "", "SNI / hostname expected on the ateapi server cert. Optional.")
