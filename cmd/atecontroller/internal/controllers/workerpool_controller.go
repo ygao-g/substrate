@@ -89,9 +89,10 @@ type WorkerPoolReconciler struct {
 	SystemNamespace      string
 	AteletServiceAccount string
 	RouterServiceAccount string
-	// AtunnelClientID, if set, is the SPIFFE ID that atunnel admits on actor
-	// ingress inside each worker, in place of the ID of RouterServiceAccount.
-	AtunnelClientID string
+	// AtunnelClientIDs, if not nil, are the SPIFFE IDs that atunnel admits on
+	// actor ingress inside each worker, in place of the ID of
+	// RouterServiceAccount. An empty list admits no client.
+	AtunnelClientIDs []string
 	// DNSEgressPolicy is the --dns-egress-policy mode propagated to worker pods.
 	DNSEgressPolicy string
 	// PreviewGates are the names of the controller's enabled preview gates,
@@ -348,7 +349,7 @@ func (r *WorkerPoolReconciler) applyDeployment(ctx context.Context, wp *atev1.Wo
 		LogsExporter:         r.OTelLogsExporter,
 		TracesExporter:       r.OTelTracesExporter,
 		MetricsExporter:      r.OTelMetricsExporter,
-	}, r.WorkerPprof, r.SystemNamespace, r.AteletServiceAccount, r.RouterServiceAccount, r.AtunnelClientID, r.DNSEgressPolicy, r.PreviewGates)
+	}, r.WorkerPprof, r.SystemNamespace, r.AteletServiceAccount, r.RouterServiceAccount, r.AtunnelClientIDs, r.DNSEgressPolicy, r.PreviewGates)
 	if err := r.Apply(ctx, depAC, client.FieldOwner(workerPoolFieldOwner), client.ForceOwnership); err != nil {
 		return fmt.Errorf("failed to apply Deployment: %w", err)
 	}

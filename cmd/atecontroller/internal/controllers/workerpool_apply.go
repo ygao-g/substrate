@@ -118,7 +118,7 @@ const (
 // Deployment managed by a WorkerPool. Only fields owned by this controller
 // are declared here. otel and pprof are propagated to the worker container
 // (see workerContainerEnv).
-func buildDeploymentApplyConfig(wp *atev1.WorkerPool, otel workerOTelSettings, pprof WorkerPprofSettings, systemNamespace, ateletServiceAccount, routerServiceAccount, atunnelClientID, dnsEgressPolicy string, previewGates []string) *appsv1ac.DeploymentApplyConfiguration {
+func buildDeploymentApplyConfig(wp *atev1.WorkerPool, otel workerOTelSettings, pprof WorkerPprofSettings, systemNamespace, ateletServiceAccount, routerServiceAccount string, atunnelClientIDs []string, dnsEgressPolicy string, previewGates []string) *appsv1ac.DeploymentApplyConfiguration {
 	labels := map[string]string{}
 	annotations := map[string]string{}
 	if wp.Spec.Template != nil {
@@ -133,10 +133,12 @@ func buildDeploymentApplyConfig(wp *atev1.WorkerPool, otel workerOTelSettings, p
 
 	// The built-in atenet-router runs in substrate's namespace. An operator
 	// can disable it and install an ingress router of their own in another
-	// namespace. atunnelClientID is then the SPIFFE ID of that router.
-	clientIdentity := installdefaults.SPIFFEID(systemNamespace, routerServiceAccount)
-	if atunnelClientID != "" {
-		clientIdentity = atunnelClientID
+	// namespace. atunnelClientIDs then holds the SPIFFE ID of that router.
+	// A worker that predates the list form reads the value as one ID: it
+	// admits no client on two IDs and exits on an empty value.
+	clientIDs := []string{installdefaults.SPIFFEID(systemNamespace, routerServiceAccount)}
+	if atunnelClientIDs != nil {
+		clientIDs = atunnelClientIDs
 	}
 
 	args := []string{
@@ -151,7 +153,7 @@ func buildDeploymentApplyConfig(wp *atev1.WorkerPool, otel workerOTelSettings, p
 		// letting worker assume the default install. --atunnel-client-identity
 		// has been accepted by every worker that carries this controller's
 		// contemporaries, so it is always safe to pass.
-		"--atunnel-client-identity=" + clientIdentity,
+		"--atunnel-client-identity=" + strings.Join(clientIDs, ","),
 	}
 
 	// --atunnel-broker-identity is newer than the oldest worker a WorkerPool

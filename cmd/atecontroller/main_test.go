@@ -20,6 +20,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
 	"github.com/spf13/pflag"
 	prombridge "go.opentelemetry.io/contrib/bridges/prometheus"
 	corev1 "k8s.io/api/core/v1"
@@ -136,17 +137,15 @@ func TestLoadFlagsFromEnvWorkerPprof(t *testing.T) {
 	}
 }
 
-// A worker's atunnel takes one client ID, and it rejects the router when the
-// ID is not the router's.
 func TestValidateAtunnelClientIdentity(t *testing.T) {
 	t.Parallel()
-	// Installers pass the flag under this name, with one ID.
+	// Installers pass the flag under this name, with a list of IDs.
 	f := pflag.CommandLine.Lookup("atunnel-client-identity")
 	if f == nil {
 		t.Fatal("no --atunnel-client-identity flag registered")
 	}
-	if got := f.Value.Type(); got != "string" || f.DefValue != "" {
-		t.Fatalf("--atunnel-client-identity has type %q and default %q, want string and an empty default", got, f.DefValue)
+	if got := f.Value.Type(); got != "stringSlice" || f.DefValue != "[]" {
+		t.Fatalf("--atunnel-client-identity has type %q and default %q, want stringSlice and an empty default", got, f.DefValue)
 	}
 
 	const (
@@ -154,19 +153,53 @@ func TestValidateAtunnelClientIdentity(t *testing.T) {
 		other  = "spiffe://cluster.local/ns/other/sa/router"
 	)
 	for _, tc := range []struct {
-		name     string
-		identity string
-		wantErr  bool
+		name    string
+		ids     []string
+		wantErr bool
 	}{
 		{name: "unset"},
-		{name: "one SPIFFE ID", identity: other},
-		{name: "not a SPIFFE ID", identity: "atenet-router", wantErr: true},
-		{name: "two IDs with a comma", identity: other + "," + router, wantErr: true},
+		{name: "empty list", ids: []string{}},
+		{name: "one SPIFFE ID", ids: []string{other}},
+		{name: "two SPIFFE IDs", ids: []string{other, router}},
+		{name: "not a SPIFFE ID", ids: []string{"atenet-router"}, wantErr: true},
+		{name: "second entry is not a SPIFFE ID", ids: []string{other, "atenet-router"}, wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if err := validateAtunnelClientIdentity(tc.identity); (err != nil) != tc.wantErr {
-				t.Errorf("validateAtunnelClientIdentity(%q) error = %v, want error %t", tc.identity, err, tc.wantErr)
+			if err := validateAtunnelClientIdentity(tc.ids); (err != nil) != tc.wantErr {
+				t.Errorf("validateAtunnelClientIdentity(%q) error = %v, want error %t", tc.ids, err, tc.wantErr)
+			}
+		})
+	}
+}
+
+// The reconciler keeps the ID of --router-service-account on nil only, so an
+// empty value of the flag must give a list that is not nil.
+func TestAtunnelClientIDs(t *testing.T) {
+	t.Parallel()
+	const (
+		router = "spiffe://cluster.local/ns/ate-system/sa/atenet-router"
+		other  = "spiffe://cluster.local/ns/other/sa/router"
+	)
+	for _, tc := range []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{name: "not passed"},
+		{name: "empty value", args: []string{"--atunnel-client-identity="}, want: []string{}},
+		{name: "one ID", args: []string{"--atunnel-client-identity=" + other}, want: []string{other}},
+		{name: "two IDs", args: []string{"--atunnel-client-identity=" + router + "," + other}, want: []string{router, other}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
+			ids := fs.StringSlice("atunnel-client-identity", nil, "")
+			if err := fs.Parse(tc.args); err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff(tc.want, atunnelClientIDs(fs, *ids)); diff != "" {
+				t.Errorf("atunnelClientIDs() mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}

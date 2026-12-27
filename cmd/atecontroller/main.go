@@ -94,7 +94,7 @@ var (
 	ateletServiceAccount = pflag.String("atelet-service-account", installdefaults.AteletServiceAccount, "ServiceAccount atelet runs as. It is the service-account segment of the SPIFFE ID each worker's atunnel expects on the credential broker, so it has to match what the deployment actually creates.")
 	routerServiceAccount = pflag.String("router-service-account", installdefaults.RouterServiceAccount, "ServiceAccount atenet-router runs as. It is the service-account segment of the SPIFFE ID each worker's atunnel accepts on actor ingress, so it has to match what the deployment actually creates.")
 
-	atunnelClientIdentity = pflag.String("atunnel-client-identity", "", "SPIFFE ID each worker's atunnel admits on actor ingress, in place of the ID that --router-service-account gives. Set it for an ingress router that replaces atenet-router. A change rolls every WorkerPool.")
+	atunnelClientIdentity = pflag.StringSlice("atunnel-client-identity", nil, "Comma-separated SPIFFE IDs each worker's atunnel admits on actor ingress, in place of the ID that --router-service-account gives. Set it for an ingress router that replaces atenet-router, or beside it. An empty value admits no client. A change rolls every WorkerPool.")
 
 	ateapiCAFile     = pflag.String("ateapi-ca-file", ateapiauth.DefaultServiceAccountCAFile, "PEM file with CAs trusted to verify the ateapi server cert.")
 	ateapiServerName = pflag.String("ateapi-server-name", "", "SNI / hostname expected on the ateapi server cert. Optional.")
@@ -292,7 +292,7 @@ func main() {
 		SystemNamespace:      systemNamespace,
 		AteletServiceAccount: *ateletServiceAccount,
 		RouterServiceAccount: *routerServiceAccount,
-		AtunnelClientID:      *atunnelClientIdentity,
+		AtunnelClientIDs:     atunnelClientIDs(pflag.CommandLine, *atunnelClientIdentity),
 		DNSEgressPolicy:      *dnsEgressPolicy,
 		PreviewGates:         previewGates.Enabled(),
 		Recorder:             mgr.GetEventRecorder("workerpool-controller"),
@@ -376,16 +376,24 @@ func main() {
 	}
 }
 
-// validateAtunnelClientIdentity returns an error unless identity is empty
-// or one SPIFFE ID.
-func validateAtunnelClientIdentity(identity string) error {
-	if identity == "" {
-		return nil
-	}
-	if _, err := spiffeid.FromString(identity); err != nil {
-		return fmt.Errorf("%q is not a SPIFFE ID: %w", identity, err)
+// validateAtunnelClientIdentity returns an error unless each of ids is a
+// SPIFFE ID.
+func validateAtunnelClientIdentity(ids []string) error {
+	for _, id := range ids {
+		if _, err := spiffeid.FromString(id); err != nil {
+			return fmt.Errorf("%q is not a SPIFFE ID: %w", id, err)
+		}
 	}
 	return nil
+}
+
+// atunnelClientIDs returns nil when fs did not get --atunnel-client-identity.
+// Else it returns ids, the value of the flag, as a list that is not nil.
+func atunnelClientIDs(fs *pflag.FlagSet, ids []string) []string {
+	if !fs.Changed("atunnel-client-identity") {
+		return nil
+	}
+	return append([]string{}, ids...)
 }
 
 func loadFlagsFromEnv() error {

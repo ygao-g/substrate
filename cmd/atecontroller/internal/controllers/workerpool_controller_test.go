@@ -94,7 +94,7 @@ func TestMain(m *testing.M) {
 		Recorder:  mgr.GetEventRecorder("workerpool-controller"),
 		APIReader: mgr.GetAPIReader(),
 		// Not the ID of a default install.
-		AtunnelClientID: reconcilerClientID,
+		AtunnelClientIDs: []string{reconcilerClientID},
 	}).SetupWithManager(mgr); err != nil {
 		fmt.Fprintf(os.Stderr, "controller setup failed: %v\n", err)
 		os.Exit(1)
