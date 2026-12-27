@@ -20,7 +20,7 @@
 //
 // The suite expects an install that gives the ServiceAccount byo-router of
 // the namespace ate-e2e-byo-router the role ingress_router, and that names it
-// as the ingress client of the workers. It fails on any other install, so it
+// as an ingress client of the workers. It fails on any other install, so it
 // lives outside internal/e2e/suites.
 package byoingress
 

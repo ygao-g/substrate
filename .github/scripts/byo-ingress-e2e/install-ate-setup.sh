@@ -19,17 +19,17 @@
 # (internal/e2e/byoingress). The suite's router holds ate-api-server's role
 # ingress_router, and the workers admit that router.
 #
-#   .github/scripts/byo-ingress-e2e/install-ate-setup.sh SANDBOX [ROUTERS]
+#   .github/scripts/byo-ingress-e2e/install-ate-setup.sh SANDBOX ROUTERS
 #
-# ROUTERS is both or replacement, the default. With both, atenet-router is
+# ROUTERS is both or replacement. With both, atenet-router is
 # installed too, and the workers admit the two routers: step 1 of a move to
 # the suite's router. With replacement, atenet-router is not installed: a new
 # install, or step 2 of a move, which rolls each WorkerPool.
 
 set -o errexit -o nounset -o pipefail
 
-sandbox="${1:?usage: install-ate-setup.sh gvisor|microvm [both|replacement]}"
-routers="${2:-replacement}"
+sandbox="${1:?usage: install-ate-setup.sh gvisor|microvm both|replacement}"
+routers="${2:?usage: install-ate-setup.sh gvisor|microvm both|replacement}"
 
 case "${sandbox}" in
 gvisor)

@@ -23,12 +23,19 @@
 
 set -o errexit -o nounset -o pipefail
 
-if [[ "${1:-}" == built-in ]]; then
+case "${1:-}" in
+built-in)
   unset E2E_INGRESS_ROUTER_NAMESPACE E2E_INGRESS_ROUTER_SERVICE
-else
+  ;;
+"")
   # Without the two variables the tests reach atenet-router, not the copy.
   : "${E2E_INGRESS_ROUTER_NAMESPACE:?}" "${E2E_INGRESS_ROUTER_SERVICE:?}"
-fi
+  ;;
+*)
+  echo "unknown argument ${1}, want built-in or none" >&2
+  exit 1
+  ;;
+esac
 
 tests=(TestActorDirectAccess TestIngressProtocolDowngrade TestActorArbitraryPortAccess TestIngressGRPC TestWebsocketIngressPing)
 pattern="^($(
