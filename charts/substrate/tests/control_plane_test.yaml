@@ -237,15 +237,15 @@ tests:
       - kind: ServiceAccount
         name: custom-ate-controller
         namespace: custom-system
-- it: passes the router of the release as the atunnel client identity by default
+- it: passes no atunnel client identity to the controller by default
   template: ate-controller.yaml
   documentSelector:
     path: kind
     value: Deployment
   asserts:
-  - contains:
-      path: spec.template.spec.containers[0].args
-      content: --atunnel-client-identity=spiffe://cluster.local/ns/custom-system/sa/custom-atenet-router
+  - notMatchRegex:
+      path: spec.template.spec.containers[0].args[*]
+      pattern: ^--atunnel-client-identity
 - it: passes an empty atunnel client identity without the router
   template: ate-controller.yaml
   documentSelector:
@@ -253,6 +253,20 @@ tests:
     value: Deployment
   set:
     atenetRouter.enabled: false
+  asserts:
+  - contains:
+      path: spec.template.spec.containers[0].args
+      content: --atunnel-client-identity=
+  - notContains:
+      path: spec.template.spec.containers[0].args
+      content: --atunnel-client-identity=spiffe://cluster.local/ns/custom-system/sa/custom-atenet-router
+- it: passes an empty atunnel client identity for an empty list beside the enabled router
+  template: ate-controller.yaml
+  documentSelector:
+    path: kind
+    value: Deployment
+  set:
+    ateController.atunnelClientIdentity: []
   asserts:
   - contains:
       path: spec.template.spec.containers[0].args

@@ -20,7 +20,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/google/go-cmp/cmp"
 	"github.com/spf13/pflag"
 	prombridge "go.opentelemetry.io/contrib/bridges/prometheus"
 	corev1 "k8s.io/api/core/v1"
@@ -173,8 +172,6 @@ func TestValidateAtunnelClientIdentity(t *testing.T) {
 	}
 }
 
-// The reconciler keeps the ID of --router-service-account on nil only, so an
-// empty value of the flag must give a list that is not nil.
 func TestAtunnelClientIDs(t *testing.T) {
 	t.Parallel()
 	const (
@@ -182,14 +179,16 @@ func TestAtunnelClientIDs(t *testing.T) {
 		other  = "spiffe://cluster.local/ns/other/sa/router"
 	)
 	for _, tc := range []struct {
-		name string
-		args []string
-		want []string
+		name           string
+		args           []string
+		namespace      string
+		serviceAccount string
+		want           []string
 	}{
-		{name: "not passed"},
-		{name: "empty value", args: []string{"--atunnel-client-identity="}, want: []string{}},
-		{name: "one ID", args: []string{"--atunnel-client-identity=" + other}, want: []string{other}},
-		{name: "two IDs", args: []string{"--atunnel-client-identity=" + router + "," + other}, want: []string{router, other}},
+		{name: "not passed, default names", namespace: "ate-system", serviceAccount: "atenet-router", want: []string{router}},
+		{name: "not passed, another namespace and ServiceAccount", namespace: "kagent-system", serviceAccount: "kagent-atenet-router", want: []string{"spiffe://cluster.local/ns/kagent-system/sa/kagent-atenet-router"}},
+		{name: "passed with two IDs", args: []string{"--atunnel-client-identity=" + router + "," + other}, namespace: "ate-system", serviceAccount: "atenet-router", want: []string{router, other}},
+		{name: "passed empty", args: []string{"--atunnel-client-identity="}, namespace: "ate-system", serviceAccount: "atenet-router"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -198,8 +197,8 @@ func TestAtunnelClientIDs(t *testing.T) {
 			if err := fs.Parse(tc.args); err != nil {
 				t.Fatal(err)
 			}
-			if diff := cmp.Diff(tc.want, atunnelClientIDs(fs, *ids)); diff != "" {
-				t.Errorf("atunnelClientIDs() mismatch (-want +got):\n%s", diff)
+			if got := atunnelClientIDs(fs, *ids, tc.namespace, tc.serviceAccount); !slices.Equal(got, tc.want) {
+				t.Errorf("atunnelClientIDs() = %q, want %q", got, tc.want)
 			}
 		})
 	}

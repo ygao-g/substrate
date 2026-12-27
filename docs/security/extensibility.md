@@ -35,7 +35,7 @@ If you replace a gateway, the authentication and authorization it enforced becom
 
 ### Admit your own ingress router
 
-An install by the [Helm chart](../../charts/substrate/README.md) can admit an ingress router of your own in place of `atenet-router`. `ate-setup` has no setting for it yet.
+An install by the [Helm chart](../../charts/substrate/README.md) or by `ate-setup` can admit an ingress router of your own beside `atenet-router` or in place of it. The `ate-setup` settings are `--ingress-router-extra-spiffe-ids` and `--atunnel-client-identity` (see [its global flags](../../cmd/ate-setup/commands.md#global-flags)).
 
 Your router must do what `atenet-router` does for each request, with its pod identity certificate: call `ResumeActor` on `ate-api-server`, then connect to the worker pod of the actor. Run it in a namespace of its own, under its own ServiceAccount. For a router with the SPIFFE ID `spiffe://cluster.local/ns/my-ns/sa/my-router`:
 

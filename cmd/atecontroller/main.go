@@ -291,8 +291,7 @@ func main() {
 		},
 		SystemNamespace:      systemNamespace,
 		AteletServiceAccount: *ateletServiceAccount,
-		RouterServiceAccount: *routerServiceAccount,
-		AtunnelClientIDs:     atunnelClientIDs(pflag.CommandLine, *atunnelClientIdentity),
+		AtunnelClientIDs:     atunnelClientIDs(pflag.CommandLine, *atunnelClientIdentity, systemNamespace, *routerServiceAccount),
 		DNSEgressPolicy:      *dnsEgressPolicy,
 		PreviewGates:         previewGates.Enabled(),
 		Recorder:             mgr.GetEventRecorder("workerpool-controller"),
@@ -387,13 +386,15 @@ func validateAtunnelClientIdentity(ids []string) error {
 	return nil
 }
 
-// atunnelClientIDs returns nil when fs did not get --atunnel-client-identity.
-// Else it returns ids, the value of the flag, as a list that is not nil.
-func atunnelClientIDs(fs *pflag.FlagSet, ids []string) []string {
-	if !fs.Changed("atunnel-client-identity") {
-		return nil
+// atunnelClientIDs returns the SPIFFE IDs that each worker's atunnel admits
+// on actor ingress. When fs got --atunnel-client-identity, they are ids, the
+// value of the flag, which can be empty. Else the one ID is that of
+// routerServiceAccount in systemNamespace.
+func atunnelClientIDs(fs *pflag.FlagSet, ids []string, systemNamespace, routerServiceAccount string) []string {
+	if fs.Changed("atunnel-client-identity") {
+		return ids
 	}
-	return append([]string{}, ids...)
+	return []string{installdefaults.SPIFFEID(systemNamespace, routerServiceAccount)}
 }
 
 func loadFlagsFromEnv() error {

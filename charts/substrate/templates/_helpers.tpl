@@ -346,8 +346,10 @@ stay apart from the workloads in the release namespace.
 The mTLS SPIFFE IDs that hold a gateway role in ate-api-server, as JSON. Unset
 gives the role to the gateway of this release, or to no client when that
 gateway is disabled. [] gives the role to no client.
-ateController.atunnelClientIdentity uses the same rule for the IDs that each
-worker admits on actor ingress.
+ate-controller.yaml uses it for ateController.atunnelClientIdentity, the IDs
+that each worker admits on actor ingress, except with the value unset and the
+router enabled. It then passes no argument, and ate-controller keeps the ID of
+--router-service-account.
 
 Usage:
   {{ include "substrate.gatewaySPIFFEIDs" (list .Values.ateApi.ingressRouterSPIFFEIDs "atenet-router" .Values.atenetRouter.enabled .) }}
