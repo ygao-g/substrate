@@ -162,6 +162,11 @@ func TestValidateAtunnelClientIdentity(t *testing.T) {
 		{name: "one SPIFFE ID", identity: other},
 		{name: "not a SPIFFE ID", identity: "atenet-router", wantErr: true},
 		{name: "two IDs with a comma", identity: other + "," + router, wantErr: true},
+		{name: "trust domain alone", identity: "spiffe://cluster.local", wantErr: true},
+		{name: "another trust domain", identity: "spiffe://example.org/ns/other/sa/router", wantErr: true},
+		{name: "not a ServiceAccount path", identity: "spiffe://cluster.local/foo", wantErr: true},
+		{name: "no ServiceAccount", identity: "spiffe://cluster.local/ns/other", wantErr: true},
+		{name: "segments after the ServiceAccount", identity: other + "/extra", wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
