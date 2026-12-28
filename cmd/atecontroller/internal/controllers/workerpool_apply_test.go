@@ -1163,7 +1163,7 @@ func TestBuildDeploymentAtunnelIdentitiesPrefixedServiceAccounts(t *testing.T) {
 
 // The reconciler names the router of the install, unless AtunnelClientID
 // names another router.
-func TestAtunnelClientID(t *testing.T) {
+func TestIngressClientID(t *testing.T) {
 	t.Parallel()
 	const other = "spiffe://cluster.local/ns/other/sa/router"
 	for _, tc := range []struct {
@@ -1184,8 +1184,8 @@ func TestAtunnelClientID(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := tc.r.atunnelClientID(); got != tc.want {
-				t.Errorf("atunnelClientID() = %s, want %s", got, tc.want)
+			if got := tc.r.ingressClientID(); got != tc.want {
+				t.Errorf("ingressClientID() = %s, want %s", got, tc.want)
 			}
 		})
 	}

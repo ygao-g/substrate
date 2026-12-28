@@ -340,7 +340,7 @@ helm template substrate ./charts/substrate --namespace ate-system \
 | ateController.serviceAccount | object | `{"annotations":{},"labels":{}}` | Labels and annotations on the ServiceAccount. |
 | ateController.replicas | int | `1` | Replicas of the Deployment. |
 | ateController.podLabels | object | `{}` | Labels added to the pods. They win over the top-level `podLabels`. |
-| ateController.atunnelClientIdentity | string | the router of this release | SPIFFE ID of the ingress router that replaces the router of this release. Each worker's atunnel admits only this ID on actor ingress. Set it only with the router of this release disabled. A change rolls each WorkerPool. |
+| ateController.atunnelClientIdentity | string | the router of this release | SPIFFE ID of the ingress router that replaces the router of this release. Each worker's atunnel admits only this ID on actor ingress. Set it only with the router of this release disabled. A change rolls each WorkerPool. ate-controller requires the form `spiffe://cluster.local/ns/<namespace>/sa/<service account>`. |
 | ateController.nodeSelector | object | `{}` | Runs the pods only on nodes that have these labels. |
 | ateController.resources | object | `{"limits":{"cpu":"1","memory":"512Mi"},"requests":{"cpu":"50m","memory":"128Mi"}}` | Requests and limits of the container. |
 | credentialProvider.enabled | bool | `true` | Deploy the Kubernetes Secret provider, and route the `k8s.io` credential URIs of the egress gateway to it. |

@@ -333,12 +333,12 @@ func (r *WorkerPoolReconciler) recordSandboxConfigEvents(wp *atev1.WorkerPool, p
 	}
 }
 
-// atunnelClientID returns the SPIFFE ID that atunnel admits on actor ingress
+// ingressClientID returns the SPIFFE ID that atunnel admits on actor ingress
 // inside each worker. The built-in atenet-router runs in substrate's
 // namespace. An operator can disable it and install an ingress router of
 // their own in another namespace. AtunnelClientID is then the SPIFFE ID of
 // that router.
-func (r *WorkerPoolReconciler) atunnelClientID() string {
+func (r *WorkerPoolReconciler) ingressClientID() string {
 	if r.AtunnelClientID != "" {
 		return r.AtunnelClientID
 	}
@@ -360,7 +360,7 @@ func (r *WorkerPoolReconciler) applyDeployment(ctx context.Context, wp *atev1.Wo
 		LogsExporter:         r.OTelLogsExporter,
 		TracesExporter:       r.OTelTracesExporter,
 		MetricsExporter:      r.OTelMetricsExporter,
-	}, r.WorkerPprof, r.SystemNamespace, r.AteletServiceAccount, r.atunnelClientID(), r.DNSEgressPolicy, r.PreviewGates)
+	}, r.WorkerPprof, r.SystemNamespace, r.AteletServiceAccount, r.ingressClientID(), r.DNSEgressPolicy, r.PreviewGates)
 	if err := r.Apply(ctx, depAC, client.FieldOwner(workerPoolFieldOwner), client.ForceOwnership); err != nil {
 		return fmt.Errorf("failed to apply Deployment: %w", err)
 	}
