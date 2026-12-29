@@ -346,6 +346,10 @@ stay apart from the workloads in the release namespace.
 The mTLS SPIFFE IDs that hold a gateway role in ate-api-server, as JSON. Unset
 gives the role to the gateway of this release, or to no client when that
 gateway is disabled. [] gives the role to no client.
+ate-controller.yaml uses it for ateController.ingressRouterSPIFFEIDs, the IDs
+that each worker admits on actor ingress, except with the value unset and the
+router enabled. It then passes no argument, and ate-controller keeps the ID of
+--router-service-account.
 
 Usage:
   {{ include "substrate.gatewaySPIFFEIDs" (list .Values.ateApi.ingressRouterSPIFFEIDs "atenet-router" .Values.atenetRouter.enabled .) }}
@@ -358,7 +362,7 @@ Usage:
 {{- if and (kindIs "invalid" $ids) $enabled -}}
 {{- $ids = list (printf "spiffe://cluster.local/ns/%s/sa/%s" $ctx.Release.Namespace (include "substrate.fullname" (list $name $ctx))) -}}
 {{- else if not $ids -}}
-{{- /* One empty value: ate-api-server reads it as no ID. */ -}}
+{{- /* One empty value: ate-api-server and ate-controller read it as no ID. */ -}}
 {{- $ids = list "" -}}
 {{- end -}}
 {{- toJson $ids -}}
