@@ -118,6 +118,10 @@ With a gateway turned off, configure ate-api-server:
 - `--default-egress-gateway-address=` (empty) in `ateApi.extraArgs` turns off the TCP egress of actors while the egress gateway runs.
 - `ateApi.ingressRouterSPIFFEIDs` and `ateApi.egressGatewaySPIFFEIDs` give the gateway role to the identity of your gateway. `[]` gives it to no client, which is the default for a disabled gateway.
 
+Run your own ingress router in a namespace of its own, under its own ServiceAccount. The ServiceAccounts and the NetworkPolicies of the release namespace are for the components of the release.
+
+`ateController.ingressRouterSPIFFEIDs` lists the SPIFFE IDs that each worker admits on actor ingress. It follows the rule of `ateApi.ingressRouterSPIFFEIDs`: unset admits the router of this release, or no client when the router is disabled, and a list admits those IDs only. For this value, the chart also refuses a list without the ID of the router of this release while the router is enabled. To move from the router of this release, first list both IDs, then disable the router and list only your own.
+
 ## Router timeouts
 
 `atenetRouter.requestParking.budget` bounds how long the router holds a request while its actor resumes or waits for a worker with room. After the budget, the request gets a retryable 503. Both data planes use it. It applies to direct and CONNECT-tunneled HTTP/gRPC routes. It defaults to `5s`.
@@ -336,6 +340,7 @@ helm template substrate ./charts/substrate --namespace ate-system \
 | ateController.serviceAccount | object | `{"annotations":{},"labels":{}}` | Labels and annotations on the ServiceAccount. |
 | ateController.replicas | int | `1` | Replicas of the Deployment. |
 | ateController.podLabels | object | `{}` | Labels added to the pods. They win over the top-level `podLabels`. |
+| ateController.ingressRouterSPIFFEIDs | list | unset | SPIFFE IDs of the ingress routers that each worker's atunnel admits on actor ingress. Unset admits the router of this release, or no client when the router is disabled. `[]` admits no client. A list admits those IDs only. While the router of this release is enabled, the chart refuses a list without its ID, also `[]`. ate-controller requires the form `spiffe://cluster.local/ns/<namespace>/sa/<service account>`. A change rolls each WorkerPool. |
 | ateController.nodeSelector | object | `{}` | Runs the pods only on nodes that have these labels. |
 | ateController.resources | object | `{"limits":{"cpu":"1","memory":"512Mi"},"requests":{"cpu":"50m","memory":"128Mi"}}` | Requests and limits of the container. |
 | credentialProvider.enabled | bool | `true` | Deploy the Kubernetes Secret provider, and route the `k8s.io` credential URIs of the egress gateway to it. |
