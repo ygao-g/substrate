@@ -1101,19 +1101,18 @@ func expectedDeploymentApplyConfig(mutatePodSpec func(*corev1ac.PodSpecApplyConf
 }
 
 // TestBuildDeploymentAtunnelIdentitiesRelocatedNamespace pins the SPIFFE
-// identities handed to worker to the controller's namespace. atunnel runs in
-// the actor's pod, so it cannot derive atelet's or the router's namespace
-// itself; if these carry the wrong one, the credential broker handshake and
-// actor ingress both fail closed. Every other case here passes the canonical
-// namespace and so would pass against a hardcoded value too.
+// identity of atelet handed to worker to the controller's namespace. atunnel
+// runs in the actor's pod, so it cannot derive atelet's namespace itself; if
+// this carries the wrong one, the credential broker handshake fails closed.
+// Every other case here passes the canonical namespace and so would pass
+// against a hardcoded value too.
 func TestBuildDeploymentAtunnelIdentitiesRelocatedNamespace(t *testing.T) {
 	const relocated = "substrate-test"
 
-	c := buildDeploymentApplyConfig(testWorkerPoolApplyConfig(nil), workerOTelSettings{}, WorkerPprofSettings{}, relocated, installdefaults.AteletServiceAccount, []string{installdefaults.SPIFFEID(relocated, installdefaults.RouterServiceAccount)}, egresspolicy.DNSEgressPolicyEnforceInAtunnel, nil).
+	c := buildDeploymentApplyConfig(testWorkerPoolApplyConfig(nil), workerOTelSettings{}, WorkerPprofSettings{}, relocated, installdefaults.AteletServiceAccount, routerClientIDs, egresspolicy.DNSEgressPolicyEnforceInAtunnel, nil).
 		Spec.Template.Spec.Containers[0]
 
 	want := map[string]string{
-		"--atunnel-client-identity=": "spiffe://cluster.local/ns/substrate-test/sa/atenet-router",
 		"--atunnel-broker-identity=": "spiffe://cluster.local/ns/substrate-test/sa/atelet",
 	}
 	for flag, wantVal := range want {
@@ -1141,14 +1140,12 @@ func TestBuildDeploymentAtunnelIdentitiesPrefixedServiceAccounts(t *testing.T) {
 	const (
 		namespace = "kagent-system"
 		atelet    = "kagent-atelet"
-		router    = "kagent-atenet-router"
 	)
 
-	c := buildDeploymentApplyConfig(testWorkerPoolApplyConfig(nil), workerOTelSettings{}, WorkerPprofSettings{}, namespace, atelet, []string{installdefaults.SPIFFEID(namespace, router)}, egresspolicy.DNSEgressPolicyEnforceInAtunnel, nil).
+	c := buildDeploymentApplyConfig(testWorkerPoolApplyConfig(nil), workerOTelSettings{}, WorkerPprofSettings{}, namespace, atelet, routerClientIDs, egresspolicy.DNSEgressPolicyEnforceInAtunnel, nil).
 		Spec.Template.Spec.Containers[0]
 
 	want := map[string]string{
-		"--atunnel-client-identity=": "spiffe://cluster.local/ns/kagent-system/sa/kagent-atenet-router",
 		"--atunnel-broker-identity=": "spiffe://cluster.local/ns/kagent-system/sa/kagent-atelet",
 	}
 	for flag, wantVal := range want {

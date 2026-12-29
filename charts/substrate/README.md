@@ -109,7 +109,7 @@ Each component has an `enabled` value: `podcertificateController.enabled`, `ateA
 
 `sandboxConfigs.validation.enabled=false` leaves out the `sandboxconfig-assets` ValidatingAdmissionPolicy and its binding, for clusters that manage their own admission policies.
 
-Set `atenetRouter.enabled` or `atenetEgress.enabled` to `false` to leave out the router or the egress gateway, for example to run your own. ate-api-server and ate-controller still expect the gateway's name and identity. With the egress gateway disabled, ate-api-server sends no egress address, so actors have no TCP egress, as with `ate-setup --no-atenet-egress`. Also set `credentialProvider.enabled=false`, because only the egress gateway uses the credential provider.
+Set `atenetRouter.enabled` or `atenetEgress.enabled` to `false` to leave out the router or the egress gateway, for example to run your own. ate-api-server and ate-controller still expect the gateway's name, but not its identity. With the egress gateway disabled, ate-api-server sends no egress address, so actors have no TCP egress, as with `ate-setup --no-atenet-egress`. Also set `credentialProvider.enabled=false`, because only the egress gateway uses the credential provider.
 
 With a gateway turned off, configure ate-api-server:
 
@@ -120,7 +120,7 @@ With a gateway turned off, configure ate-api-server:
 
 Run your own ingress router in a namespace of its own, under its own ServiceAccount. The ServiceAccounts and the NetworkPolicies of the release namespace are for the components of the release.
 
-`ateController.ingressRouterSPIFFEIDs` lists the SPIFFE IDs that each worker admits on actor ingress. It follows the rule of `ateApi.ingressRouterSPIFFEIDs`: unset admits the router of this release, or no client when the router is disabled, and a list admits those IDs only. For this value, the chart also refuses a list without the ID of the router of this release while the router is enabled. To move from the router of this release, first list both IDs, then disable the router and list only your own.
+`ateController.ingressRouterSPIFFEIDs` lists the SPIFFE IDs that each worker admits on actor ingress. It follows the rule of `ateApi.ingressRouterSPIFFEIDs`: unset admits the router of this release, or no client when the router is disabled, and a list admits those IDs only. For this value, the chart also refuses a list without the ID of the router of this release while the router is enabled. To move from the router of this release, first list both IDs, also in `ateApi.ingressRouterSPIFFEIDs`, and wait until each WorkerPool has rolled. Then disable the router and list only your own.
 
 ## Router timeouts
 
